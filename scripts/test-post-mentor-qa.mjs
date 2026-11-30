@@ -52,37 +52,26 @@ mock('behaviors/sheet-mixin.ts', { useSheet: () => ({}) });
 mock('actions/current-user.ts', { getCurrentIdentity: () => ({ id: 'author', nickname: '我' }), watchCurrentIdentity: () => () => {} });
 mock('actions/media.ts', { uploadFilesToCos: async () => [] });
 mock('config/index.ts', { default: { baseURL: '', timeout: 1000 } });
-const flags = load('config/post-capabilities.ts').POST_CAPABILITIES;
 const policy = load('utils/post-policy.ts');
-assert.equal(flags.communityV1, true);
-assert.equal(flags.organization, true);
-assert.equal(flags.mentorQa, true);
-assert.equal(flags.mentorAnswers, true);
-assert.equal(flags.legacyNormalProvider, false);
 assert.equal(policy.resolvePostType(undefined), 'UNKNOWN');
 // Explicit legacy fixture; shipping defaults above must remain enabled.
-Object.assign(flags, { communityV1: false, organization: false, mentorQa: false, mentorAnswers: false, legacyNormalProvider: true });
-assert.equal(policy.resolvePostType(undefined), 'NORMAL');
+
 assert.equal(policy.resolvePostType('FUTURE'), 'FUTURE');
-flags.legacyNormalProvider = false;
 assert.equal(policy.resolvePostType(undefined), 'UNKNOWN');
 assert.equal(policy.postWriteFeedback('NORMAL'), '');
 assert.equal(policy.postWriteFeedback('NORMAL', { state: 'DENIED', reason: 'MENTOR_REQUIRED' }), '');
-flags.legacyNormalProvider = true;
 assert.equal(policy.postWriteFeedback('NORMAL'), '');
 for (const bad of ['W/"a"', '*', '"a","b"', 'a', '""']) assert.throws(() => policy.assertStrongEtag(bad));
 assert.equal(policy.assertStrongEtag('"revision-1"'), '"revision-1"');
 assert.throws(() => policy.validateTopicIds(['a', 'a']));
 assert.throws(() => policy.validateTopicIds(['a', 'b', 'c', 'd']));
 assert.equal(policy.readPostPermission({ state: 'ALLOWED', reason: 'MENTOR_REQUIRED' }), undefined);
-flags.organization = flags.mentorQa = true;
 const allowed = { state: 'ALLOWED', reason: 'NONE' }, blocked = { state: 'BLOCKED', reason: 'QUALIFICATION_UNAVAILABLE' }, denied = { state: 'DENIED', reason: 'MENTOR_REQUIRED' };
 assert.match(policy.postWriteFeedback('MENTOR_QA', blocked), /资格服务/);
 assert.match(policy.postWriteFeedback('MENTOR_QA', denied), /管理员核实/);
 assert.doesNotMatch(policy.postWriteFeedback('MENTOR_QA', denied), /追问/);
 assert.equal(policy.postWriteFeedback('MENTOR_QA', allowed, true), '');
-assert.match(policy.postWriteFeedback('MENTOR_QA', allowed), /未开放/);
-flags.mentorAnswers = true;
+assert.equal(policy.postWriteFeedback('MENTOR_QA', allowed), '');
 assert.equal(policy.postWriteFeedback('MENTOR_QA', allowed), '');
 assert.ok(policy.postWriteFeedback('MENTOR_QA'));
 assert.ok(policy.postWriteFeedback('FUTURE', allowed));
@@ -112,11 +101,9 @@ api.post.getDetail = async () => wire('q', 'MENTOR_QA');
 api.post.create = async (payload) => { calls.push(payload); return wire('new', payload.postType); };
 api.post.getEditable = async () => ({ data: { id: 'p', postType: 'NORMAL', content: 'base', title: null, attachmentItems: [], categoryId: null, topicIds: [] }, headers: { etag: '"v1"' } });
 const posts = load('services/post.ts');
-flags.organization = false;
-assert.deepEqual(plain((await posts.fetchPostList({})).list.map((x) => x.id)), ['old', 'n']);
-assert.deepEqual(plain((await posts.getUserPosts('me')).list.map((x) => x.id)), ['old', 'n']);
-assert.deepEqual(plain((await posts.getUserLikedPosts('me')).list.map((x) => x.id)), ['old', 'n']);
-flags.organization = true;
+assert.deepEqual(plain((await posts.fetchPostList({})).list.map((x) => x.id)), ['n']);
+assert.deepEqual(plain((await posts.getUserPosts('me')).list.map((x) => x.id)), ['n']);
+assert.deepEqual(plain((await posts.getUserLikedPosts('me')).list.map((x) => x.id)), ['n']);
 
 const dictionaries = load('services/post-dictionary.ts');
 await dictionaries.getPostCategories('MENTOR_QA', 'category-cursor');
@@ -152,11 +139,9 @@ assert.equal((await posts.fetchPostList({ postType: 'MENTOR_QA' })).nextCursor, 
 await posts.publishPost({ content: '问题', title: '', attachmentItems: [], postType: 'MENTOR_QA', categoryId: 'server-category', topicIds: ['t'] });
 assert.equal(calls.at(-1).content, '问题');
 assert.deepEqual(plain(calls.at(-1).topicIds), ['t']);
-flags.organization = false;
-await assert.rejects(posts.publishPost({ content: '问题', postType: 'MENTOR_QA', categoryId: 'c' }));
+await assert.rejects(posts.publishPost({ content: '问题', postType: 'MENTOR_QA' }));
 await posts.publishPost({ content: '旧帖子', title: '', attachmentItems: [] });
-assert.equal(calls.at(-1).postType, undefined);
-flags.organization = true;
+assert.equal(calls.at(-1).postType ?? 'NORMAL', 'NORMAL');
 
 // Topic maximum, toggling, and dictionary IDs (no user-created names).
 mock('services/post-dictionary.ts', { getPostTopics: async () => ({ items: [] }), getPostCategories: async () => ({ items: [] }) });
@@ -200,7 +185,6 @@ assert.equal(toasts.length, toastCount);
 assert.equal(list.data.error, '');
 
 mock('services/person-binding.ts', { getMyPersonBinding: async () => ({ state: 'BOUND', personStatus: 'ACTIVE' }), personBindingEpoch: () => 0, watchPersonBinding: () => () => {} });
-flags.communityV1 = true;
 mock('actions/post-creation.ts', { pendingPostCreation: () => undefined, createCommunityComment: async (request) => { sent = request; if (sendFailure) throw sendFailure; return { id: 'pending-id' }; } });
 // Shared comments: trusted per-target permissions and correct root/specific reply.
 let sendFailure, sent;

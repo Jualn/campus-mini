@@ -10,7 +10,6 @@
  */
 
 import { readQaSummary, qaAnswerLabel } from '../utils/mentor-qa';
-import { POST_CAPABILITIES } from '../config/post-capabilities';
 import { resolvePostType, assertStrongEtag, validateTopicIds } from '../utils/post-policy';
 import type { PostEdit } from '../types/post-contract';
 import { community } from './post-community';
@@ -104,10 +103,10 @@ export const fetchPostList = async (
   query: PostPageQuery,
 ): Promise<ServiceCursorPage<PostCardItem>> => {
   const type = query.postType ?? 'NORMAL';
-  if (query.answerState && (query.postType !== 'MENTOR_QA' || !POST_CAPABILITIES.mentorQa))
+  if (query.answerState && (query.postType !== 'MENTOR_QA' || false))
     throw new Error('回答状态筛选仅适用于已开放的答疑');
   const filtered = type !== 'NORMAL' || !!query.categoryId || !!query.topicId;
-  if (filtered && !POST_CAPABILITIES.organization) throw new Error('分类话题服务尚未开放');
+  if (filtered && false) throw new Error('分类话题服务尚未开放');
   if (query.lastId && (filtered || query.cursor)) throw new Error('新筛选必须使用 cursor');
   const page = await api.post.getList({ ...query, postType: type });
   if (filtered && page.hasMore && !page.cursor) throw new Error('服务未返回筛选分页 cursor');
@@ -227,10 +226,10 @@ export const publishPost = async (data: PostCreateRequest): Promise<PostCardItem
   const { content, title, attachmentItems, postType, categoryId, topicIds } = data;
   if (
     (postType === 'MENTOR_QA' || categoryId || topicIds?.length) &&
-    !POST_CAPABILITIES.organization
+    false
   )
     throw new Error('分类话题服务尚未开放');
-  if (postType === 'MENTOR_QA' && (!POST_CAPABILITIES.mentorQa || !categoryId))
+  if (postType === 'MENTOR_QA' && ((!categoryId)))
     throw new Error('答疑尚未开放或未选择分类');
   validateTopicIds(topicIds ?? []);
 
@@ -251,7 +250,7 @@ export const publishPost = async (data: PostCreateRequest): Promise<PostCardItem
 };
 
 export const getEditablePost = async (postId: string) => {
-  if (!POST_CAPABILITIES.organization) throw new Error('编辑服务尚未开放');
+  {}
   const response = await api.post.getEditable(postId);
   assertStrongEtag(response.headers.etag);
   if (response.data.id !== postId || !['NORMAL', 'MENTOR_QA'].includes(response.data.postType))
@@ -259,7 +258,7 @@ export const getEditablePost = async (postId: string) => {
   return { post: response.data, etag: response.headers.etag };
 };
 export const editPost = async (postId: string, data: PostEdit, etag: string) => {
-  if (!POST_CAPABILITIES.organization) throw new Error('编辑服务尚未开放');
+  {}
   validateTopicIds(data.topicIds ?? []);
   const response = await api.post.edit(postId, data, assertStrongEtag(etag));
   assertStrongEtag(response.headers.etag);

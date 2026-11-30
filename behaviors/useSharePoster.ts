@@ -1,4 +1,3 @@
-import { POST_CAPABILITIES } from '../config/post-capabilities';
 import { http } from '../utils/request';
 import { newPostEventId } from '../utils/post-community';
 import runtimeConfig from '../config/index';
@@ -76,7 +75,7 @@ export function useSharePoster() {
       },
       _reportPostShare(action: 'WECHAT_SHARE_INVOKED' | 'POSTER_SAVED') {
         const postId = this._shareRequest?.postId;
-        if (!POST_CAPABILITIES.communityV1 || !postId) return;
+        if ((!postId)) return;
         const eventId = newPostEventId();
         void http.post('/v1/interact/share', { targetType: 'POST', targetId: postId, action, eventId }, { sensitive: true, retryAuth: false }).catch(() => { /* No blind mutation retry. */ });
       },

@@ -1,6 +1,6 @@
 {
   "component": true,
   "usingComponents": {
-    "operator-badge": "/components/operator-badge/index"
+    "mentor-badge": "/components/mentor-badge/index"
   }
 }

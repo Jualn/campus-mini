@@ -4,7 +4,6 @@ import { getErrorMessage } from '../../../utils/notify';
 import { useSharePoster } from '../../../behaviors/useSharePoster';
 // subpkg_community/pages/detail/detail.ts
 
-import { POST_CAPABILITIES } from '../../../config/post-capabilities';
 import { TARGET_TYPES } from '../../../utils/constants';
 import {
   wxGetWindowInfo,
@@ -49,7 +48,6 @@ definePage({
   _viewScheduled: false,
 
   data: {
-    communityEnabled: POST_CAPABILITIES.communityV1,
     favorited: false,
     favoriteReady: false,
     favoritePending: false,
@@ -172,7 +170,7 @@ definePage({
     this._prepareShare({
       key: JSON.stringify([post.id, postData]),
       postId:
-        post.postType === 'NORMAL' || (post.postType === 'MENTOR_QA' && POST_CAPABILITIES.mentorQa)
+        post.postType === 'NORMAL' || (post.postType === 'MENTOR_QA')
           ? post.id
           : undefined,
       path: `/subpkg_community/pages/detail/detail?postId=${post.id}&from=share`,
@@ -219,8 +217,7 @@ definePage({
         this._publishDiscussionChange(merged);
         if (
           (merged.postType === 'NORMAL' ||
-            (merged.postType === 'MENTOR_QA' && POST_CAPABILITIES.mentorQa)) &&
-          POST_CAPABILITIES.communityV1
+            (merged.postType === 'MENTOR_QA'))
         )
           void this.loadFavorite();
         this._scheduleViewReport(merged.id);
@@ -365,7 +362,7 @@ definePage({
     }
   },
   async toggleFavorite() {
-    if (!this.data.favoriteReady || this.data.favoritePending || !POST_CAPABILITIES.communityV1)
+    if (!this.data.favoriteReady || this.data.favoritePending)
       return;
     const generation = this._postGeneration,
       owner = getCurrentIdentity().id;
@@ -436,7 +433,7 @@ definePage({
   // ─── 分享 & 更多 ─────────────────────────────────────────
 
   onTopicTap(e: WechatMiniprogram.TouchEvent) {
-    if (!POST_CAPABILITIES.organization) return;
+    {}
     void wxNavigateTo({
       url: `/subpkg_community/pages/post-list/list?topicId=${encodeURIComponent(String(e.currentTarget.dataset.id))}&postType=${this.data.post.postType === 'MENTOR_QA' ? 'MENTOR_QA' : 'NORMAL'}`,
     });
@@ -449,9 +446,8 @@ definePage({
     try {
       res = await wxShowActionSheet({
         itemList: isSelf
-          ? POST_CAPABILITIES.organization &&
-            (this.data.post.postType === 'NORMAL' ||
-              (this.data.post.postType === 'MENTOR_QA' && POST_CAPABILITIES.mentorQa))
+          ? ((this.data.post.postType === 'NORMAL' ||
+              (this.data.post.postType === 'MENTOR_QA')))
             ? ['删除帖子', '编辑']
             : ['删除帖子']
           : ['举报'],

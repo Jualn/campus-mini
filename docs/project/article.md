@@ -10,7 +10,7 @@ Article 列表、详情、卡片、正文和评论适配归 `subpkg_red`，使�
 
 本端按 `article-content-v1-r1` 消费 [Article 六类内容交接](../../../contracts/.validation/article-v1-mini-program-handoff.md)。固定 sourceRevisionSha256 为 `a123457ebbb882835ad04ffeb4006dd5266b2094b1fb9eb531e9f7fb058c4519`，ZIP SHA-256 为 `0bd9a42ba7f1d033b070f51a7b0c807f60a1536e9b96dcc7f7eaba0abd662c08`；`pnpm test:article` 校验 manifest、压缩包与当前 canonical 文件。此输入仅接受 Article 修订，不更新 independent-person 的既有消费锁；旧锁漂移仍单独告警，不能把本次校验当成跨域全量兼容证明。
 
-[统一开关](../../subpkg_red/services/article-capabilities.ts) `contentV1` 按用户指示默认 true：六类场景、新增查询、收藏和文件入口统一启用，不等待外部联验。无场景旧列表链接仅兼容进入党建资讯，不提供跨场景汇总；Article 详情/互动兼容路径保留。客户端启用不代表目标 Provider 已支持该固定修订，也不代表设备验收或正式发布；真实 Provider、域名、文件打开与视频播放仍需实际环境验证。
+当前正式支持六类场景、新增查询、收藏和文件入口，正常版本直接使用，无独立能力发布开关。无场景旧列表链接仅兼容进入党建资讯，不提供跨场景汇总；Article 详情/互动兼容路径保留。客户端启用不代表目标 Provider 已支持该固定修订，也不代表设备验收或正式发布；真实 Provider、域名、文件打开与视频播放仍需实际环境验证。
 
 场景对应一级栏目，栏目 ID 与主子关系来自 Provider 的 `sceneCodes` 和 `parentId`。场景内默认浏览整个栏目；只有存在可选子栏目时才显示分类栏。显式主栏目筛选包含直属子项，子栏目精确筛选；场景、分类和标题/正文关键词 AND。确认搜索后才应用关键词；搜索提交、分类切换、失效游标或映射丢失从首页读取。未配置场景保持空状态。
 

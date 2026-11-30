@@ -6,7 +6,6 @@ defineComponent()({
     styleIsolation: 'apply-shared',
   },
   properties: {
-    kind: { type: String, value: 'operator' },
     mentor: {
       type: Object as unknown as null,
       value: null as { realName: string; position: string; affiliation: string } | null,
@@ -15,7 +14,7 @@ defineComponent()({
   },
   data: { opened: false },
   observers: {
-    'kind, mentor, historical'() {
+    'mentor, historical'() {
       if (this.data.opened) this.setData({ opened: false });
     },
   },
@@ -26,7 +25,7 @@ defineComponent()({
   },
   methods: {
     open() {
-      if (this.properties.kind === 'mentor' && !this.properties.mentor) return;
+      if (!this.properties.mentor) return;
       this.setData({ opened: true });
     },
     close() {

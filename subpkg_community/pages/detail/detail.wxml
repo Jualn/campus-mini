@@ -41,7 +41,7 @@
         <view class="detail-actions-row post-actions post-detail-skeleton__muted">
           <view class="detail-action-cell"><ui-icon name="like" /><text>点赞</text></view>
           <view class="detail-action-cell"><ui-icon name="comment" /><text>评论</text></view>
-          <view wx:if="{{communityEnabled}}" class="detail-action-cell"><ui-icon name="bookmark" /><text>收藏</text></view>
+          <view class="detail-action-cell"><ui-icon name="bookmark" /><text>收藏</text></view>
           <view class="detail-action-cell"><ui-icon name="share" /><text>分享</text></view>
         </view>
       </view>
@@ -84,7 +84,6 @@
         <view class="author-info">
           <view class="author-name-row">
             <text class="author-name">{{post.nickname}}</text>
-            <operator-badge wx:if="{{post.isPlatformOperator === true}}" />
           </view>
           <view class="author-meta">
             <!-- <text class="author-handle" wx:if="{{post.handle}}">@{{post.handle}}</text> -->
@@ -144,7 +143,7 @@
         <button class="detail-action-cell" bindtap="onComment" aria-label="查看{{post.postType === 'MENTOR_QA' ? '讨论' : '评论'}}，{{post.commentCount}}条">
           <ui-icon name="comment" /><text class="detail-action-label">{{post.commentCount || (post.postType === 'MENTOR_QA' ? '讨论' : '评论')}}</text>
         </button>
-        <button wx:if="{{communityEnabled}}" class="detail-action-cell {{favorited ? 'detail-action-cell--active' : ''}}" bindtap="toggleFavorite" disabled="{{!favoriteReady || favoritePending}}" aria-label="{{favorited ? '取消收藏' : '收藏'}}">
+        <button class="detail-action-cell {{favorited ? 'detail-action-cell--active' : ''}}" bindtap="toggleFavorite" disabled="{{!favoriteReady || favoritePending}}" aria-label="{{favorited ? '取消收藏' : '收藏'}}">
           <ui-icon name="bookmark" state="{{favorited ? 'active' : 'default'}}" />
           <text class="detail-action-label">{{favoritePending ? '处理中…' : favorited ? '已收藏' : '收藏'}}</text>
         </button>

@@ -39,7 +39,7 @@ const tick = async () => { for (let i = 0; i < 60; i++) await Promise.resolve();
 const deferred = () => { let resolve; const promise = new Promise((fn) => { resolve = fn; }); return { promise, resolve }; };
 function instance(def = definition) {
   return { ...def, ...def.methods, data: plain(def.data), properties: { userId: 'mentor' },
-    setData(patch) { Object.assign(this.data, patch); },
+    setData(patch) { for(const [key,value] of Object.entries(patch)){const keys=key.split('.');let target=this.data;for(const part of keys.slice(0,-1))target=target[part]??={};target[keys.at(-1)]=value;} },
   };
 }
 mock('actions/current-user.ts', {
@@ -173,16 +173,16 @@ assert.equal(card.data.profile, null);
 await tick();
 cardDef.lifetimes.detached.call(card); assert.equal(timers.size, 0);
 
-load('components/operator-badge/index.ts');
+load('components/mentor-badge/index.ts');
 const badgeDefinition = definition;
 const badge = instance(badgeDefinition);
-badge.properties = { kind: 'mentor', mentor: null, historical: true };
+badge.properties = { mentor: null, historical: true };
 badge.open();
 assert.equal(badge.data.opened, false);
 badge.properties.mentor = profile();
 badge.open();
 assert.equal(badge.data.opened, true);
-badgeDefinition.observers['kind, mentor, historical'].call(badge);
+badgeDefinition.observers['mentor, historical'].call(badge);
 assert.equal(badge.data.opened, false);
 badge.open();
 badgeDefinition.pageLifetimes.hide.call(badge);
@@ -301,7 +301,7 @@ await tick(); assert.equal(detail.data.post.id, undefined);
 detailRequest = deferred(); detail.onShow();
 detailRequest.resolve({ id: 'question', postType: 'MENTOR_QA', commentPermission: { state: 'DENIED', reason: 'MENTOR_REQUIRED' } });
 await tick(); assert.equal(detail.data.post.commentPermission.state, 'DENIED');
-detail.onHide(); assert.equal(detail.data.post.commentPermission, undefined);
+detail.onHide(); assert.equal(detail.data.post.commentPermission, null);
 
 assert.equal(requests.some(r => r.url.endsWith('/party-identity-organizations')), false);
 assert.match(api.qualificationError(new HttpError(409, 'PRIVATE OWNER')), /核对姓名、学号/);

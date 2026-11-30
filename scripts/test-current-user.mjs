@@ -24,6 +24,7 @@ const reads = [],
   persisted = [];
 const modules = new Map();
 const mocks = new Map([
+  ['config/index.ts', {default:{baseURL:'https://fixture.invalid',timeout:1000}}],
   [
     'services/user.ts',
     {
@@ -86,8 +87,7 @@ const profile = (nickname, id = 'me') => ({
   avatarUrl: `${nickname}.png`,
   backgroundUrl: `${nickname}-background.png`,
   bio: '简介',
-  isPlatformOperator: false,
-});
+  });
 login('me');
 let seen;
 const off = action.watchCurrentProfile((value) => {
@@ -168,10 +168,9 @@ const other = { ...own, id: 'q', userId: 'other' };
 const projected = projection.projectPostAuthor(own, fresh);
 assert.equal(projected.nickname, '最新');
 assert.equal(projected.likeCount, 7);
-assert.equal(projected.isPlatformOperator, false);
-const operator = { ...fresh, isPlatformOperator: true };
-assert.equal(projection.projectPostAuthor(own, operator).isPlatformOperator, true);
-assert.equal(projection.projectCommentAuthor({ userId: 'me', nickName: '旧' }, operator).isPlatformOperator, true);
+assert.equal(Object.hasOwn(projected,'isPlatformOperator'),false);
+assert.equal(Object.hasOwn(projection.projectCommentAuthor({userId:'me',nickName:'旧'},fresh),'isPlatformOperator'),false);
+
 assert.equal(own.nickname, '旧', '不修改接口原对象');
 assert.equal(projection.projectPostAuthor(other, fresh), other, '不改其他作者');
 assert.equal(projection.projectPostAuthor(projected, fresh), projected, '无变化保持引用');

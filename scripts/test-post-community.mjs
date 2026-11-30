@@ -123,20 +123,6 @@ const http = Object.fromEntries(
   ]),
 );
 mock('utils/request.ts', { http });
-const flags = load('config/post-capabilities.ts').POST_CAPABILITIES;
-assert.equal(flags.communityV1, true);
-assert.equal(flags.organization, true);
-assert.equal(flags.mentorQa, true);
-assert.equal(flags.mentorAnswers, true);
-assert.equal(flags.legacyNormalProvider, false);
-// Explicitly exercise the retained disabled/legacy compatibility branch.
-Object.assign(flags, {
-  communityV1: false,
-  organization: false,
-  mentorQa: false,
-  mentorAnswers: false,
-  legacyNormalProvider: true,
-});
 const { community } = load('services/post-community.ts');
 await load('services/api.ts').api.report.create({
   targetType: 'POST',
@@ -166,8 +152,7 @@ await community.clearHistory();
 assert.equal(calls.at(-1).method, 'del');
 const creation = load('actions/post-creation.ts'),
   errors = load('utils/error.ts');
-await assert.rejects(creation.createCommunityPost({ content: 'draft' }), /尚未开放/);
-flags.communityV1 = true;
+
 let attempts = 0,
   receiptKey;
 community.createPost = async () => {
@@ -719,11 +704,6 @@ assert.ok(eventId);
 share.onPosterSaved();
 assert.equal(calls.at(-1).data.action, 'POSTER_SAVED');
 assert.notEqual(calls.at(-1).data.eventId, eventId);
-flags.communityV1 = false;
-assert.equal(sendPanel._usesPostThread(), false);
-const disabledShares = calls.length;
-share._getShareContent();
-assert.equal(calls.length, disabledShares);
 console.log(
   'PASS Post community: protocol requests, creation receipt/unknown/duplicate/account isolation, placeholder privacy/reply continuity, 21+ and sparse pagination/races, invalid saved targets, direct context and pending-comment counts, notification fallback. VM/HTTP substitutes only.',
 );

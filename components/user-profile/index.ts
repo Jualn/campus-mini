@@ -5,7 +5,7 @@
  * Properties:
  *   isSelf        Boolean  是否是自己的主页
  *   userInfo      Object   用户信息
- *     - userId, nickname, avatarUrl, bio, isPlatformOperator
+ *     - userId, nickname, avatarUrl, bio
  *     - followingCount, followerCount, likeCount
  *   isFollowing   Boolean  是否已关注（仅别人主页）
  *   activeTab     String   当前激活的 tab

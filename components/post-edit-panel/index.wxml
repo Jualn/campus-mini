@@ -92,7 +92,7 @@
         </view>
       </view>
 
-      <view wx:if="{{organizationEnabled}}" class="context-area">
+      <view class="context-area">
         <picker
           wx:if="{{categories.length || categoryId}}"
           range="{{categories}}"

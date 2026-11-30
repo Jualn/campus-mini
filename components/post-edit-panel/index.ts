@@ -5,7 +5,6 @@ import { createLogger } from '../../utils/logger';
 import { notifyToast } from '../../utils/notify';
 import type { SelectedMediaFile } from '../../actions/media';
 import * as mediaAction from '../../actions/media';
-import { POST_CAPABILITIES } from '../../config/post-capabilities';
 import type { PostCategory, PostTopic } from '../../types/post-contract';
 import { getPostCategories } from '../../services/post-dictionary';
 import { createLeaveGuard } from '../../utils/leave-guard';
@@ -44,7 +43,6 @@ defineComponent<PostEditPanelPrivate>()({
   },
 
   data: {
-    organizationEnabled: POST_CAPABILITIES.organization,
     topics: [] as PostTopic[],
     categories: [] as PostCategory[],
     categoryId: '',
@@ -90,7 +88,7 @@ defineComponent<PostEditPanelPrivate>()({
         });
         this.closeSheet();
       });
-      if (POST_CAPABILITIES.organization) void this.loadCategories();
+      void this.loadCategories();
 
       this._uiTimer = setTimeout(() => {
         this.setData({ focused: true });
@@ -124,7 +122,7 @@ defineComponent<PostEditPanelPrivate>()({
     },
 
     async loadCategories() {
-      if (this.data.categoryLoading || !this.data.organizationEnabled) return;
+      if (this.data.categoryLoading) return;
       const generation = this._generation;
       this.setData({ categoryLoading: true, categoryError: '' });
       try {
@@ -171,7 +169,7 @@ defineComponent<PostEditPanelPrivate>()({
     },
 
     onAddTopic() {
-      if (this.data.busy || !this.data.organizationEnabled) return;
+      if (this.data.busy) return;
       void wx.hideKeyboard();
       this.setData({ showTopics: true });
     },
@@ -209,7 +207,7 @@ defineComponent<PostEditPanelPrivate>()({
           contentLength: content.length,
           canSubmit:
             content.trim().length > 0 ||
-            (POST_CAPABILITIES.communityV1 && this.data.images.length > 0),
+            ((this.data.images.length > 0)),
         });
       }, 50);
     },
@@ -234,7 +232,7 @@ defineComponent<PostEditPanelPrivate>()({
         this.markDirty();
         this.setData({
           images,
-          canSubmit: this._content.trim().length > 0 || POST_CAPABILITIES.communityV1,
+          canSubmit: true,
         });
       } catch (err: unknown) {
         if (generation === this._generation) {
@@ -263,7 +261,7 @@ defineComponent<PostEditPanelPrivate>()({
         images,
         canSubmit:
           this._content.trim().length > 0 ||
-          (POST_CAPABILITIES.communityV1 && images.length > 0),
+          ((images.length > 0)),
       });
     },
 
@@ -294,17 +292,15 @@ defineComponent<PostEditPanelPrivate>()({
     onSubmit() {
       if (!this.data.canSubmit || this.data.busy || this.data.selecting) return;
       const content = this._content.trim();
-      if (!content && !(POST_CAPABILITIES.communityV1 && this.data.images.length)) return;
+      if (!content && !((this.data.images.length))) return;
       this.triggerEvent('submit', {
         content,
         selectedFiles: this._selectedFiles,
-        ...(this.data.organizationEnabled
-          ? {
+        ...({
               postType: 'NORMAL',
               categoryId: this.data.categoryId || null,
               topicIds: this.data.topics.map((topic) => topic.id),
-            }
-          : {}),
+            }),
       });
     },
 
@@ -316,7 +312,7 @@ defineComponent<PostEditPanelPrivate>()({
         contentLength: this._content.length,
         canSubmit:
           this._content.trim().length > 0 ||
-          (POST_CAPABILITIES.communityV1 && this.data.images.length > 0),
+          ((this.data.images.length > 0)),
         dirty: !!this._content,
       });
       this._leaveGuard?.(!!this._content);

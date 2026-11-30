@@ -20,13 +20,11 @@ export function projectPostAuthor<T extends PostCardItem | PostDetail>(
       post.nickname === profile.nickname &&
       post.avatar === avatarUrl &&
       post._avatarChar === avatar.char &&
-      post._avatarBg === avatar.bg &&
-      post.isPlatformOperator === profile.isPlatformOperator
+      post._avatarBg === avatar.bg
     )
       return post;
     return {
       ...post,
-      isPlatformOperator: profile.isPlatformOperator,
       nickname: profile.nickname,
       avatar: avatarUrl,
       _avatarChar: avatar.char,
@@ -35,13 +33,11 @@ export function projectPostAuthor<T extends PostCardItem | PostDetail>(
   }
   if (
     post.nickname === profile.nickname &&
-    post.avatarUrl === avatarUrl &&
-    post.isPlatformOperator === profile.isPlatformOperator
+    post.avatarUrl === avatarUrl
   )
     return post;
   return {
     ...post,
-    isPlatformOperator: profile.isPlatformOperator,
     nickname: profile.nickname,
     avatarUrl,
   };
@@ -61,7 +57,6 @@ export function projectCommentAuthor(
     const avatar = getAvatarInfo(profile.nickname);
     const avatarUrl = profile.avatarUrl ?? '';
     if (
-      item.isPlatformOperator !== profile.isPlatformOperator ||
       item.nickName !== profile.nickname ||
       item.avatarUrl !== avatarUrl ||
       item._avatarChar !== avatar.char ||
@@ -69,7 +64,6 @@ export function projectCommentAuthor(
     ) {
       next = {
         ...next,
-        isPlatformOperator: profile.isPlatformOperator,
         nickName: profile.nickname,
         avatarUrl,
         _avatarChar: avatar.char,

@@ -45,7 +45,6 @@ import { community } from '../../services/post-community';
 import { getCertifiedMentorProfile } from '../../services/mentor-certification';
 import { mapThreadRoot, transformReplyItem } from '../../services/comment';
 import { createCommunityComment, pendingPostCreation } from '../../actions/post-creation';
-import { POST_CAPABILITIES } from '../../config/post-capabilities';
 import { HttpError } from '../../utils/error';
 import { storage, STORAGE_KEYS } from '../../utils/storage';
 import defineComponent from '../../utils/defineComponent';
@@ -435,7 +434,7 @@ defineComponent<Private>()({
       const qa = this.properties.postType === 'MENTOR_QA';
       const canAnswer =
         qa && !this.data.firstLoading && !!this.properties.questionVersion &&
-        POST_CAPABILITIES.communityV1 &&
+        true &&
         !postWriteFeedback(this.properties.postType, readPostPermission(this.properties.commentPermission));
       const message =
         this.properties.postType === 'MENTOR_QA' && this.data.firstLoading
@@ -450,7 +449,7 @@ defineComponent<Private>()({
         !this.data.replyTarget.commentId &&
         (this.data.questionConflict ||
           !this.properties.questionVersion ||
-          !POST_CAPABILITIES.communityV1)
+          false)
       ) {
         const feedback = this.data.questionConflict
           ? '问题已更新，请核对后继续回答'
@@ -724,10 +723,9 @@ defineComponent<Private>()({
      */
     _usesPostThread(): boolean {
       return (
-        POST_CAPABILITIES.communityV1 &&
-        this.properties.targetType === 'POST' &&
+        (this.properties.targetType === 'POST') &&
         (this.properties.postType === 'NORMAL' ||
-          (this.properties.postType === 'MENTOR_QA' && POST_CAPABILITIES.mentorQa))
+          (this.properties.postType === 'MENTOR_QA' && true))
       );
     },
     onReplyTap(e: WechatMiniprogram.CustomEvent) {
@@ -1224,7 +1222,7 @@ defineComponent<Private>()({
         notifyToast({ title: '请选择具体公开节点回复，回复不支持图片', icon: 'none' });
         return;
       }
-      if (POST_CAPABILITIES.communityV1 && pendingPostCreation('comment')) {
+      if ((pendingPostCreation('comment'))) {
         notifyToast({ title: '上次评论结果未确认，请到我的评论核对提交结果', icon: 'none' });
         return;
       }

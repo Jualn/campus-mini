@@ -42,7 +42,6 @@
     <!-- 名字 + 认证 -->
     <view class="name-line">
       <text class="profile-name">{{userInfo.nickname}}</text>
-      <operator-badge wx:if="{{userInfo.isPlatformOperator === true}}" />
       <slot name="profile-badges" />
     </view>
     <text class="profile-bio" wx:if="{{userInfo.bio}}">{{userInfo.bio}}</text>

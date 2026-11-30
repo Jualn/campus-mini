@@ -152,3 +152,9 @@ reviewed source
 → privileged upload boundary
 → explicit production release
 ```
+
+## Authorization V1 正式切换
+
+`pnpm contracts:pin <明确 commit>` 更新唯一正常输入锁，`pnpm contracts:check` 核对同版 canonical 文件；不依赖可变 main 或刷新历史 handoff 发布状态。运行 `pnpm typecheck`、`pnpm test:authorization`，并按改动执行 Article/Post 回归。已实现业务随正式版本直接可用，不设置单独发布开关。运营认证标识已移除，导师资格独立保留。
+
+本次 breaking 版本须匹配 Backend/V102；构建、VM/HTTP 替身测试与微信开发者工具、真机、真实 Provider 验收分别记录。未执行上传、审核、发布或生产操作时不得声称已完成这些步骤。

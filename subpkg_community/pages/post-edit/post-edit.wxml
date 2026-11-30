@@ -79,7 +79,7 @@
       </button>
     </view>
 
-    <view wx:if="{{organizationEnabled && postType === 'MENTOR_QA'}}" class="title-area">
+    <view wx:if="{{postType === 'MENTOR_QA'}}" class="title-area">
       <view class="title-area__label">
         <label for="post-title">问题标题</label>
         <text>选填</text>
@@ -117,7 +117,7 @@
       <text wx:if="{{content.length}}" class="content-count">{{content.length}}/1000</text>
     </view>
 
-    <view wx:if="{{organizationEnabled && (postType === 'MENTOR_QA' || categories.length || categoryId || categoryLoading || categoryError || categoryCursor || topics.length)}}" class="context-area">
+    <view wx:if="{{(postType === 'MENTOR_QA' || categories.length || categoryId || categoryLoading || categoryError || categoryCursor || topics.length)}}" class="context-area">
       <picker
         wx:if="{{postType === 'MENTOR_QA' || categories.length || categoryId}}"
         disabled="{{!editReady || submitting}}"
@@ -218,7 +218,7 @@
       <button
         class="toolbar-btn"
         catchtap="onAddTopic"
-        disabled="{{!organizationEnabled || submitting || selecting || !editReady}}"
+        disabled="{{submitting || selecting || !editReady}}"
         aria-label="选择话题"
       >
         <text class="toolbar-btn__hash">#</text>
@@ -231,7 +231,7 @@
   </view>
 </view>
 
-<view wx:if="{{showTopicInput && organizationEnabled}}" class="topic-modal">
+<view wx:if="{{showTopicInput}}" class="topic-modal">
   <view class="topic-modal__mask" catchtap="onCloseTopicInput" />
   <view class="topic-modal__box">
     <view class="topic-modal__header">

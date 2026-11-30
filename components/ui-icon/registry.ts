@@ -26,7 +26,6 @@ export const ICON_REGISTRY = {
   link: { default: '/assets/icons/core/link.svg' },
   'home-news': { default: '/assets/icons/core/home-news.svg' },
   'home-book': { default: '/assets/icons/core/home-book.svg' },
-  'platform-operator': { default: '/assets/icons/core/platform-operator.svg' },
   'home-classroom': { default: '/assets/icons/core/home-classroom.svg' },
   'home-competition': { default: '/assets/icons/core/home-competition.svg' },
   'home-safety': { default: '/assets/icons/core/home-safety.svg' },

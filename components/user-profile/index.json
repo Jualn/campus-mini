@@ -2,7 +2,6 @@
   "component": true,
   "usingComponents": {
     "ui-icon": "/components/ui-icon/index",
-    "operator-badge": "/components/operator-badge/index",
     "back-button": "/components/back-button/index"
   }
 }

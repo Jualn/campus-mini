@@ -113,7 +113,6 @@ const owner = load('actions/current-user.ts');
 load('subpkg_user/pages/edit-profile/edit-profile.ts');
 const old = await owner.getCurrentProfile();
 assert.equal(old.bio, '原简介');
-assert.equal(old.isPlatformOperator, false);
 async function editor() {
   const page = {
     ...definition,

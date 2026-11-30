@@ -1,0 +1,35 @@
+name: Mini program validation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read pinned Contracts revision
+        id: contracts
+        run: node -e "const x=require('./scripts/contracts.lock.json');if(!/^[a-f0-9]{40}$/.test(x.sourceRevision))process.exit(1);console.log('revision='+x.sourceRevision)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/jualn-campus-contracts
+          ref: ${{ steps.contracts.outputs.revision }}
+          token: ${{ secrets.CONTRACTS_TOKEN }}
+          path: contracts
+          persist-credentials: false
+      - run: mv contracts ../contracts
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm contracts:check
+      - run: pnpm typecheck
+      - run: pnpm test:authorization
+      - run: pnpm test:article
+      - run: pnpm test:post-community
+      - run: pnpm test:post-mentor-qa
+      - run: pnpm validate:icons

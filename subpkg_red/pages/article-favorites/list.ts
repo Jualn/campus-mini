@@ -1,7 +1,6 @@
 import definePage from '../../../utils/definePage';
 import { articleRoute, articleError } from '../../services/article';
 import { listFavorites, setFavorite, type FavoriteItem } from '../../services/article-favorite';
-import { ARTICLE_CAPABILITIES } from '../../services/article-capabilities';
 import { isReadAccessError, isHttpError } from '../../../utils/error';
 import { watchCurrentAccount } from '../../../actions/current-user';
 import { formatTime, TimeStyle } from '../../../utils/time-util';
@@ -15,7 +14,7 @@ definePage({
     error: '',
     hasMore: false,
     pendingId: '',
-    enabled: ARTICLE_CAPABILITIES.contentV1,
+    enabled: true,
   },
   _alive: true,
   _generation: 0,
@@ -60,7 +59,7 @@ definePage({
     if (!this.data.error) void this.more();
   },
   async load(more = false) {
-    if (!ARTICLE_CAPABILITIES.contentV1 || (more && (this.data.loading || !this.data.hasMore)))
+    if (((more && (this.data.loading || !this.data.hasMore))))
       return;
     const generation = ++this._generation;
     this.setData({ loading: true, error: '' });
@@ -119,7 +118,7 @@ definePage({
       void wx.navigateTo({ url: articleRoute(item.articleId) });
   },
   async remove(event: WechatMiniprogram.TouchEvent) {
-    if (!ARTICLE_CAPABILITIES.contentV1 || this.data.pendingId) return;
+    if ((this.data.pendingId)) return;
     const articleId = String(event.currentTarget.dataset.id ?? '');
     if (!this.data.items.some((i) => i.articleId === articleId)) return;
     const operation = ++this._operation;

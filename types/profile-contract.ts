@@ -7,7 +7,6 @@ export interface UserProfile {
   avatarUrl: string | null;
   backgroundUrl: string | null;
   bio: string;
-  isPlatformOperator: boolean;
 }
 
 export interface UpdateMyProfileRequest {

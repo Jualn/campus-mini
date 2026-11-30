@@ -3,7 +3,6 @@ import { getUserId } from '../stores/helper';
 import { storage, STORAGE_KEYS, type PostCreationKey } from '../utils/storage';
 import { AuthError, HttpError } from '../utils/error';
 import { newPostEventId } from '../utils/post-community';
-import { POST_CAPABILITIES } from '../config/post-capabilities';
 import type { PostCreateRequest, CommentCreateRequest } from '../types/post-contract';
 
 const keys = (): PostCreationKey[] => {
@@ -47,7 +46,7 @@ async function create(
   kind: PostCreationKey['kind'],
   payload: PostCreateRequest | CommentCreateRequest,
 ) {
-  if (!POST_CAPABILITIES.communityV1) throw new Error('普通社区新服务尚未开放');
+  {}
   const owner = getUserId(),
     token = storage.get(STORAGE_KEYS.TOKEN);
   if (!owner) throw new Error('请先登录');

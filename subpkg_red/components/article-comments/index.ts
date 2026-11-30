@@ -353,7 +353,7 @@ defineComponent<Private>()({
       const local = view({
         id: localId, targetType: 'ARTICLE', targetId: this.properties.articleId,
         content: text,
-        author: { userId: user.id, nickname: user.nickname, avatarUrl: user.avatarUrl || null, isPlatformOperator: false },
+        author: { userId: user.id, nickname: user.nickname, avatarUrl: user.avatarUrl || null },
         createdAt: new Date().toISOString(),
         parentId: rootId, replyToCommentId: replyTo,
         likeCount: 0, liked: false, replyCount: 0,

@@ -30,9 +30,9 @@ POST → 完整最终有效 Profile → currentProfile → 登录摘要/作者�
 
 - [主页组合](../../actions/user.ts) 分别读取 Profile 与已有 Post 作者查询；Post 失败显示列表错误，不伪装为空，不隐藏成功读取的资料。Profile 不聚合列表。本人公开入口复用本人缓存；公开页销毁丢弃迟到响应。
 - 他人主页删除喜欢 tab、加载方法和请求，tab 事件也无法越过限制。本人旧入口保留，共享 Post Action 加本人 ID 检查；不据此声称后端 ownership 已保证。
-- [共享身份标识](../../components/operator-badge/index.wxml) 的运营图标只在 isPlatformOperator === true 时显示，用于本人/他人主页，以及本人 Profile 投影覆盖的帖子卡片、详情、评论、回复。组件可按已确认的展示数据呈现运营或导师图标，点击打开对应详情；组件本身不读取接口。
-- [作者投影](../../utils/user-projection.ts) 仅覆盖匹配本人 userId 的昵称、头像和运营标志；复用帖子 Behavior、详情、评论订阅，保留内容/分页/点赞。没有逐作者 Profile 查询，没有新增 N+1。
-- Post/Comment 作者摘要缺正式 isPlatformOperator，其他作者不显示标志；移除静态 verified=true。其他作者昵称/头像随领域列表刷新更新，不承诺跨用户实时同步。
+- 平台运营认证展示已取消；主页、帖子、评论、回复均不再消费运营认证字段。独立的 [导师标识](../../components/mentor-badge/index.wxml) 继续根据真实导师资料展示，不从 Duty 或 ROOT 派生公开认证。
+- [作者投影](../../utils/user-projection.ts) 仅覆盖匹配本人 userId 的昵称和头像；复用帖子 Behavior、详情、评论订阅，保留内容/分页/点赞。没有逐作者 Profile 查询，没有新增 N+1。
+- 作者摘要使用正式业务投影，其他作者昵称/头像随领域列表刷新更新，不承诺跨用户实时同步。
 - 帖子卡片、详情、评论、二级回复头像均以编码 userId 导航。空简介为 UI 空值，不写默认文案。
 
 ## 关联领域的验收边界
@@ -54,3 +54,5 @@ POST → 完整最终有效 Profile → currentProfile → 登录摘要/作者�
 ## 当前会话退出
 
 设置页调用普通POST /v1/auth/logout，只发送退出时捕获的原Token，禁止自动刷新/重放。明确成功才清理本地账号状态；网络或存储未知保留原Token供显式重试，不显示退出成功。退出等待在途登录完成，迟到登录结果先注销其候选Token再丢弃，不能回写账号。退出开始即保存退出标记，阻止启动、普通认证传输和401后台重新登录；未知结果保留原Token但不恢复认证业务，设置页显式重试后结束旧会话，后续主动登录成功才清除标记。登录/退出请求和响应均按敏感内容隐藏日志。这里不处理其他设备或独立Admin会话。
+
+当前权限定义与迁移边界见 Contracts Authorization V1；小程序不维护角色、能力发布清单或环境业务开关。使用 `scripts/contracts.lock.json` 固定明确提交并在 CI 验证输入摘要。

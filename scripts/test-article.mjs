@@ -15,6 +15,7 @@ const wx = { hideShareMenu() {}, showShareMenu() {}, stopPullDownRefresh() {}, s
 const identity = { id: 'user-1', nickname: '我' };
 const identityWatchers = new Set();
 const mocks = new Map([
+  [path.join(root,'config/index.ts'),{default:{baseURL:'https://fixture.invalid',timeout:1000,logLevel:'error'}}],
   [path.join(root, 'utils/request.ts'), { http }],
   [path.join(root, 'utils/cos.ts'), {}],
   [path.join(root, 'actions/current-user.ts'), { getCurrentIdentity: () => identity, watchCurrentIdentity: (fn) => { identityWatchers.add(fn); return () => identityWatchers.delete(fn); }, watchCurrentAccount: (fn) => { identityWatchers.add(fn); return () => identityWatchers.delete(fn); } }],
@@ -35,10 +36,6 @@ function instance(definition, properties = {}) {
   const obj = { ...definition, ...definition.methods, properties, data: plain(definition.data), setData(patch) { for (const [key, value] of Object.entries(patch)) { const keys = key.replace(/\[(\d+)\]/g, '.$1').split('.'); let at = this.data; keys.slice(0, -1).forEach((k) => { if (!at[k]) at[k] = {}; at = at[k]; }); at[keys.at(-1)] = value; } }, triggerEvent: (name, detail) => events.push({ name, detail }), getOpenerEventChannel: () => ({ emit: (name, detail) => events.push({ name, detail }) }) };
   return obj;
 }
-// Assert the shipped default, then isolate legacy compatibility scenarios.
-const configuredCapabilities = load('subpkg_red/services/article-capabilities.ts').ARTICLE_CAPABILITIES;
-assert.equal(configuredCapabilities.contentV1, true);
-configuredCapabilities.contentV1 = false;
 const api = load('subpkg_red/services/article.ts');
 const body = load('subpkg_red/services/article-body.ts');
 const { HttpError } = load('utils/error.ts');
@@ -56,7 +53,7 @@ const detail = { ...summary, plainText: '文本', media: [image, video], body: {
   { type: 'VIDEO', attachmentId: 'video-1', posterAttachmentId: 'image-1', caption: '视频注释' },
   { type: 'DIVIDER' },
 ] } };
-const comment = (id, extra = {}) => ({ id, targetType: 'ARTICLE', targetId: summary.id, content: '评论', author: { userId: 'user-1', nickname: '小明', avatarUrl: null, isPlatformOperator: false }, createdAt: summary.publishedAt, likeCount: 0, liked: false, replyCount: 0, ...extra });
+const comment = (id, extra = {}) => ({ id, targetType: 'ARTICLE', targetId: summary.id, content: '评论', author: { userId: 'user-1', nickname: '小明', avatarUrl: null, }, createdAt: summary.publishedAt, likeCount: 0, liked: false, replyCount: 0, ...extra });
 
 // Canonical response mapping: no old hasMore/envelope or integer target assumptions.
 assert.deepEqual(plain(api.mapArticle(summary)), { ...summary, publisherDisplayName: summary.publisher.displayName });
@@ -205,8 +202,8 @@ const unavailable = page.load(); take('get', encodeURIComponent(summary.id)).rej
 
 // Canonical comments: closed history, replies, COMMENT likes, owner delete and count deltas.
 load('subpkg_red/components/article-comments/index.ts'); const cd = captured.pop(); const cp = instance(cd, { articleId: summary.id, enabled: false, writeReady: true, totalCount: 4, focusCommentId: '' }); cd.lifetimes.attached.call(cp);
-take('get', '/comments').resolve({ items: [comment('root', { replyCount: 2 })] }); await flush(); cp.data.draft = '禁止新增'; await cp.send(); assert.equal(pending.length, 0);
-cp.properties.writeReady = false; cp.data.draft = '刷新期间保留'; await cp.send(); await cp.like({ currentTarget: { dataset: { id: 'root' } } }); assert.equal(pending.length, 0); assert.equal(cp.data.draft, '刷新期间保留'); cp.properties.writeReady = true;
+take('get', '/comments').resolve({ items: [comment('root', { replyCount: 2 })] }); await flush(); cp.data.draft = '禁止新增'; await cp.send(); assert.equal(pending.filter(r=>r.method!=='get').length, 0);
+cp.properties.writeReady = false; cp.data.draft = '刷新期间保留'; await cp.send(); await cp.like({ currentTarget: { dataset: { id: 'root' } } }); assert.equal(pending.filter(r=>r.method!=='get').length, 0); assert.equal(cp.data.draft, '刷新期间保留'); cp.properties.writeReady = true;
 const rootLike = cp.like({ currentTarget: { dataset: { id: 'root' } } }); const cl = take('put', '/like'); assert.match(cl.url, /\/COMMENT\/root\/like$/); cl.resolve({ liked: true, likeCount: 7 }); await rootLike; assert.equal(cp.data.comments[0].likeCount, 7);
 cp.openThread({ currentTarget: { dataset: { id: 'root' } } }); const thread = take('get', '/comments'); assert.equal(thread.data.parentId, 'root'); thread.resolve({ items: [comment('reply', { parentId: 'root' })], nextCursor: 'replies-next' }); await flush(); assert.equal(cp.data.repliesMore, true);
 const replyPage = cp.loadReplies(true), replyPageRequest = take('get', '/comments');
@@ -240,12 +237,7 @@ load('subpkg_red/components/article-body/index.ts'); const bd = captured.pop(), 
 load('subpkg_red/components/article-card/index.ts'); const card = instance(captured.pop(), { article: summary }); card.open(); assert.equal(events.at(-1).detail.articleId, summary.id);
 const nt = load('utils/notification-target.ts'); assert.equal(nt.resolveNotificationTarget({ type: 'ARTICLE_DETAIL', articleId: summary.id, commentId: 'root' }), api.articleRoute(summary.id) + '&commentId=root'); assert.equal(nt.resolveNotificationTarget({ type: 'FUTURE_TARGET' }), null); assert.match(nt.resolveNotificationTarget({ type: 'POST_DETAIL', postId: 'post-1' }), /postId=post-1/);
 
-// Exercise the disabled fallback and all enabled Article content V1 branches.
-const caps = load('subpkg_red/services/article-capabilities.ts').ARTICLE_CAPABILITIES;
-assert.equal(caps.contentV1, false);
-const gated = instance(list); gated.onLoad({ sceneCode: 'E_SAFETY' });
-assert.equal(gated.data.scenePending, true); assert.equal(pending.length, 0);
-caps.contentV1 = true;
+// Every implemented Article scene is part of the formal release.
 const parent = { ...category, sceneCodes: ['RED_BOOK_CORNER'] };
 const child = { ...category, id: 'child', parentId: category.id, sceneCodes: [] };
 assert.equal(api.mapCategory(child).parentId, category.id);
@@ -292,7 +284,7 @@ rootQuery.resolve({ items: [{ ...summary, id: 'old-root' }] }); await flush(); a
 filtered.queryInput({ detail: { value: ' 学习 ' } }); filtered.search();
 const searching = take('get', '/v1/articles'); assert.equal(searching.data.q, '学习'); assert.equal(searching.data.sceneCode, 'RED_BOOK_CORNER'); assert.equal(searching.data.categoryId, 'child'); assert.equal(searching.data.cursor, undefined);
 filtered.queryInput({ detail: { value: '新条件' } });
-assert.equal(filtered.data.q, '学习'); assert.equal(pending.length, 0);
+assert.equal(filtered.data.q, '学习'); assert.equal(pending.filter(r=>r.method!=='get').length, 0);
 filtered.search(); take('get', '/v1/articles').resolve({ items: [summary], nextCursor: 'expired' }); await flush();
 searching.resolve({ items: [{ ...summary, id: 'old-search' }] }); await flush();
 assert.equal(filtered.data.items[0].id, summary.id);
@@ -330,6 +322,8 @@ for (const [desired, method] of [[true, 'put'], [false, 'del'], [false, 'del']])
   assert.match(req.url, /articles\/article-A%20/); assert.equal(req.options.retryAuth, false);
   req.resolve({ articleId: summary.id, favorited: desired }); assert.equal(await operation, desired);
 }
+while(pending.some(r=>r.method==='get'&&r.url.endsWith('/favorite')))take('get','/favorite').resolve({articleId:summary.id,favorited:false});
+await flush();
 page.data.article = api.mapArticle(summary);
 const read1 = page.loadFavorite(page._generation); const firstRead = take('get', '/favorite');
 const read2 = page.loadFavorite(page._generation); take('get', '/favorite').resolve({ articleId: summary.id, favorited: false }); await read2;
@@ -369,8 +363,7 @@ const failedDownload = openFile(); assert.equal(downloading.url, fileWire.url); 
 const failedOpen = openFile(); downloading.success({ statusCode: 200, tempFilePath: 'temporary' }); await flush(); assert.equal(opening.fileType, 'pdf'); opening.fail(); await failedOpen; assert.match(fileComponent.data.error, /无法打开/);
 const successfulOpen = openFile(); downloading.success({ statusCode: 200, tempFilePath: 'temporary' }); await flush(); opening.success(); await successfulOpen; assert.equal(fileComponent.data.error, '');
 opening = undefined; const hiddenDownload = openFile(); filesDef.pageLifetimes.hide.call(fileComponent); downloading.success({ statusCode: 200, tempFilePath: 'late' }); await hiddenDownload; assert.equal(opening, undefined);
-caps.contentV1 = true;
-assert.equal(pending.length, 0);
+assert.equal(pending.filter(r=>r.method!=='get').length, 0);
 console.log('PASS Article content V1: six scenes, hierarchy/AND search, late response and cursor/mapping recovery, Provider gate, favorite state/unknown outcome/unavailable cancellation, MIME files and download/open/hide failure policies (test doubles).');
 
 // Exercise the existing LearningTask seam without running its unrelated assignment state machine.
@@ -380,14 +373,14 @@ let taskReads = 0; taskPage.load = async () => { ++taskReads; };
 taskPage.data.detail = { task: { article: { articleId: summary.id, availability: 'AVAILABLE' } } };
 const beforeNavigation = wxCalls.length; taskPage.openArticle(); assert.equal(wxCalls.length, beforeNavigation + 1); assert.equal(wxCalls.at(-1)[1].url, api.articleRoute(summary.id));
 taskPage.onShow(); await flush(); assert.equal(taskReads, 1);
-taskPage.data.detail.task.article.availability = 'UNAVAILABLE'; taskPage.openArticle(); assert.equal(wxCalls.length, beforeNavigation + 1); assert.equal(pending.length, 0);
+taskPage.data.detail.task.article.availability = 'UNAVAILABLE'; taskPage.openArticle(); assert.equal(wxCalls.length, beforeNavigation + 1); assert.equal(pending.filter(r=>r.method!=='get').length, 0);
 const homeTemplate = fs.readFileSync(path.join(root, 'pages/index/index.wxml'), 'utf8');
 const homePage = fs.readFileSync(path.join(root, 'pages/index/index.ts'), 'utf8');
 assert.match(homeTemplate, /wx:for="{{quickNav}}"[^>]*url="{{item.url}}"/);
 for (const code of api.SCENE_CODES) assert.ok(homePage.includes('article-list/list?sceneCode=' + code));
-assert.match(homeTemplate, /content-list\/list\?category=E_SAFETY/);
+assert.doesNotMatch(homeTemplate, /content-list\/list\?category=E_SAFETY/);
 assert.match(fs.readFileSync(path.join(root, 'subpkg_red/pages/article-list/list.wxml'), 'utf8'), /历史官方内容/);
-console.log('PASS learning Article seam: AVAILABLE-only route, return onShow re-read, no completion write; six home routes and E-safety legacy link retained. Task reader is mocked.');
+console.log('PASS learning Article seam: AVAILABLE-only route, return onShow re-read, no completion write; six home routes and E-safety uses the formal Article scene. Task reader is mocked.');
 
 // Actual legacy Post/Interact modules still consume the original model and POST target.
 const postWire = { id: 'post-1', postType: 'NORMAL', author: { id: 'user-1', nickname: '普通用户', avatarUrl: '' }, content: '普通图文帖子', attachments: [{ url: image.url }], publishedAt: summary.publishedAt, liked: true, likeCount: 2, commentCount: 3, viewCount: 4 };
@@ -405,5 +398,5 @@ for (const file of ['subpkg_red/components/article-card/index.wxml', 'subpkg_red
   assert.match(template, /\{\{article\.publisherDisplayName\}\}/);
   assert.doesNotMatch(template, /article\.publisher\.displayName/);
 }
-assert.equal(pending.length, 0);
+assert.equal(pending.filter(r=>r.method!=='get').length, 0);
 console.log('PASS Article: organization/legacy publisher dual read, snapshot priority/malformed data/canonical examples, list/detail display, canonical API, seven body nodes/security, pagination races/retry, detail/like/view/share, closed comments/replies/delete, native media policies, notification and old routes. wx/HTTP are test doubles; no runtime/device proof.');

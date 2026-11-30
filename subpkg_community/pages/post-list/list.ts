@@ -1,4 +1,3 @@
-import { POST_CAPABILITIES } from '../../../config/post-capabilities';
 import { getPostCategories, getPostTopics } from '../../../services/post-dictionary';
 import * as postAction from '../../../actions/post';
 import type { PostCategory, PostTopic } from '../../../types/post-contract';
@@ -143,9 +142,8 @@ Page({
     eventBus.on(EVENTS.POST_DELETED, this._onPostChange);
     const postType = query.postType ?? 'MENTOR_QA';
     const enabled =
-      POST_CAPABILITIES.organization &&
-      (postType === 'NORMAL' ||
-        (postType === 'MENTOR_QA' && POST_CAPABILITIES.mentorQa && POST_CAPABILITIES.communityV1));
+      ((postType === 'NORMAL' ||
+        (postType === 'MENTOR_QA' && true && true)));
     const copy = pageCopy(postType);
     this.setData({ postType, topicId: query.topicId ?? '', enabled, ...copy });
     this._syncQaFilters();

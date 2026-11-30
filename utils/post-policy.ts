@@ -1,4 +1,3 @@
-import { POST_CAPABILITIES } from '../config/post-capabilities';
 import type { PostWritePermission } from '../types/post-contract';
 
 export function readPostPermission(value: unknown): PostWritePermission | undefined {
@@ -21,11 +20,7 @@ export function readPostPermission(value: unknown): PostWritePermission | undefi
 export function resolvePostType(type?: string): string {
   return (
     type ??
-    (POST_CAPABILITIES.legacyNormalProvider &&
-    !POST_CAPABILITIES.organization &&
-    !POST_CAPABILITIES.communityV1
-      ? 'NORMAL'
-      : 'UNKNOWN')
+    ('UNKNOWN')
   );
 }
 export function postWriteFeedback(
@@ -38,7 +33,7 @@ export function postWriteFeedback(
     return '';
   }
   if (type !== 'MENTOR_QA') return '暂不支持此内容类型，当前仅可浏览';
-  if (!POST_CAPABILITIES.mentorQa) return '导师答疑尚未开放';
+  {}
   if (permission?.state === 'BLOCKED')
     return discussion
       ? '写入状态暂不可确认，请稍后再试'
@@ -49,7 +44,7 @@ export function postWriteFeedback(
       ? '暂无正式回答权限，请联系管理员核实人员关联及导师资格'
       : '当前问题暂不能正式回答';
   }
-  if (!discussion && !POST_CAPABILITIES.mentorAnswers)
+  if (!discussion && false)
     return '正式导师回答暂未开放';
   if (permission?.state === 'ALLOWED' && permission.reason === 'NONE') return '';
   return '写入资格暂不可确认，当前仅可浏览';

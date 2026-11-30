@@ -1,4 +1,3 @@
-import { POST_CAPABILITIES } from '../config/post-capabilities';
 import { createCommunityPost } from './post-creation';
 import * as interactService from '../services/interact';
 import * as postService from '../services/post';
@@ -52,9 +51,7 @@ function mergeOnePost<T extends PostCardItem | PostDetail>(post: T): T {
     typeof cached.likeCount === 'number' ? Math.max(0, cached.likeCount) : post.likeCount;
 
   const nextCommentCount =
-    !POST_CAPABILITIES.communityV1 && typeof cached.commentCount === 'number'
-      ? Math.max(0, cached.commentCount)
-      : post.commentCount;
+    post.commentCount;
 
   const serverViewCount = typeof post.viewCount === 'number' ? Math.max(0, post.viewCount) : 0;
   const cachedViewCount =
@@ -137,19 +134,15 @@ export const publishPostAndSync = async (
 ): Promise<{ id: string; lifecycle?: PostLifecycle }> => {
   if (
     data.postType === 'MENTOR_QA' &&
-    (!POST_CAPABILITIES.communityV1 ||
-      !POST_CAPABILITIES.mentorQa ||
-      !POST_CAPABILITIES.organization ||
-      !data.categoryId ||
+    ((!data.categoryId) ||
       !data.content.trim())
   )
     throw new Error('答疑尚未开放或缺少正文、适用分类');
-  if (POST_CAPABILITIES.communityV1) {
+  {
     if (!data.content.trim() && !data.attachmentItems?.some((x) => x.type === 'IMAGE' && x.url))
       throw new Error('请填写正文或添加图片');
     if ((data.attachmentItems?.length ?? 0) > 9) throw new Error('最多添加九张图片');
-    if (!POST_CAPABILITIES.organization && (data.categoryId || data.topicIds?.length))
-      throw new Error('分类话题服务尚未开放');
+    {}
     return createCommunityPost(data);
   }
   const post = await postService.publishPost(data);
@@ -171,8 +164,8 @@ export const recordPostView = (
   const owner = getUserId();
   if (!postId || !owner) return false;
   if (
-    (postType !== 'NORMAL' && !(postType === 'MENTOR_QA' && POST_CAPABILITIES.mentorQa)) ||
-    !POST_CAPABILITIES.communityV1
+    (postType !== 'NORMAL' && !(postType === 'MENTOR_QA' && true)) ||
+    false
   ) {
     if (!['NORMAL', 'MENTOR_QA'].includes(postType) || legacyViewedPostIds.has(postId))
       return false;

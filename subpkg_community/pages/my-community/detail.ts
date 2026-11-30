@@ -9,7 +9,6 @@ import {
   reportLabel,
   knownSubmission,
 } from '../../../utils/post-community';
-import { POST_CAPABILITIES } from '../../../config/post-capabilities';
 import { getErrorMessage, showErrorToast } from '../../../utils/notify';
 import { storage, STORAGE_KEYS } from '../../../utils/storage';
 import { formatTime, TimeStyle } from '../../../utils/time-util';
@@ -194,9 +193,9 @@ Page({
           known &&
           !s.lifecycle.adminHidden &&
           !s.lifecycle.authorDeleted &&
-          POST_CAPABILITIES.communityV1 &&
-          POST_CAPABILITIES.organization &&
-          (value.post.postType === 'NORMAL' || POST_CAPABILITIES.mentorQa) &&
+          true &&
+          true &&
+          (value.post.postType === 'NORMAL' || true) &&
           (s.availableActions.includes('EDIT') || s.availableActions.includes('RESUBMIT'));
         canDelete = known && s.availableActions.includes('DELETE');
         if (

@@ -1,5 +1,5 @@
 <block wx:if="{{compact}}">
-  <operator-badge wx:if="{{state === 'valid' && profile}}" kind="mentor" mentor="{{profile}}" />
+  <mentor-badge wx:if="{{state === 'valid' && profile}}" mentor="{{profile}}" />
 </block>
 <view wx:else class="card">
   <view class="title">导师认证</view>

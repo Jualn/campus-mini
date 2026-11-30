@@ -16,7 +16,6 @@
     <view class="post-top-row">
       <view class="post-user">
         <text class="post-nickname">{{post.nickname}}</text>
-        <operator-badge wx:if="{{post.isPlatformOperator === true}}" />
         <text class="post-time">· {{post.createdAt}}</text>
       </view>
       <view class="post-more" catchtap="onMoreTap" aria-role="button" aria-label="更多帖子操作">

@@ -11,7 +11,6 @@ import {
   type SceneCode,
   isSceneCode,
 } from '../../services/article';
-import { ARTICLE_CAPABILITIES } from '../../services/article-capabilities';
 import { isReadAccessError, isHttpError } from '../../../utils/error';
 import { formatTime, TimeStyle } from '../../../utils/time-util';
 import { articleScenes } from '../article-presentation';
@@ -60,7 +59,7 @@ definePage({
       scene: articleScenes[sceneCode],
       categoryId: options.categoryId ?? '',
       sceneCode,
-      scenePending: !ARTICLE_CAPABILITIES.contentV1,
+      scenePending: false,
     });
     if (this.data.scenePending) return;
     void this.reload();
@@ -144,13 +143,11 @@ definePage({
       const page = await listArticles(
         this.data.categoryId || undefined,
         more ? this._cursor : undefined,
-        ARTICLE_CAPABILITIES.contentV1
-          ? {
+        {
               sceneCode: this.data.sceneCode,
               ...(this.data.q ? { q: this.data.q } : {}),
               ...(category ? { includeChildren: !category.parentId } : {}),
-            }
-          : {},
+            },
       );
       if (!this._alive || generation !== this._generation) return;
       this._cursor = page.nextCursor;
@@ -204,7 +201,7 @@ definePage({
     this.setData({ draftQuery: event.detail.value });
   },
   search() {
-    if (!ARTICLE_CAPABILITIES.contentV1) return;
+    {}
     const q = this.data.draftQuery.trim();
     if (q !== this.data.q) {
       this._cursor = undefined;

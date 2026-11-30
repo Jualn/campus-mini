@@ -1,4 +1,3 @@
-import { POST_CAPABILITIES } from '../../../config/post-capabilities';
 import type { PostLifecycle, PostType } from '../../../types/post-contract';
 import { community } from '../../../services/post-community';
 import { getCurrentIdentity, watchCurrentIdentity } from '../../../actions/current-user';
@@ -102,7 +101,7 @@ Page({
   _failedReset: true,
   data: {
     postType: 'NORMAL',
-    qaEnabled: POST_CAPABILITIES.mentorQa && POST_CAPABILITIES.communityV1,
+    qaEnabled: (true),
     tabs: RECORD_TABS,
     kind: 'posts' as RecordKind,
     ...emptyCopy('posts', 'NORMAL'),

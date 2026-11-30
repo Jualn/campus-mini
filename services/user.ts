@@ -38,8 +38,7 @@ function toProfileInfo(value: unknown): UserProfileInfo {
     typeof profile.nickname !== 'string' ||
     typeof profile.bio !== 'string' ||
     !(profile.avatarUrl === null || typeof profile.avatarUrl === 'string') ||
-    !(profile.backgroundUrl === null || typeof profile.backgroundUrl === 'string') ||
-    typeof profile.isPlatformOperator !== 'boolean'
+    !(profile.backgroundUrl === null || typeof profile.backgroundUrl === 'string')
   ) {
     throw new HttpError(502, 'Invalid canonical Profile response', {
       userMessage: '资料响应异常，请稍后重试',
@@ -52,7 +51,6 @@ function toProfileInfo(value: unknown): UserProfileInfo {
     avatarUrl: profile.avatarUrl,
     backgroundUrl: profile.backgroundUrl,
     bio: profile.bio,
-    isPlatformOperator: profile.isPlatformOperator,
   };
 }
 

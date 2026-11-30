@@ -1,4 +1,3 @@
-import { POST_CAPABILITIES } from '../../config/post-capabilities';
 import { pendingPostCreation } from '../../actions/post-creation';
 import { canOpenPublicPostDetail } from '../../utils/post-community';
 import runtimeConfig from '../../config/index';
@@ -745,7 +744,7 @@ definePage({
     }>,
   ) {
     if (this._submitting) return;
-    if (POST_CAPABILITIES.communityV1 && pendingPostCreation('post')) {
+    if ((pendingPostCreation('post'))) {
       notifyToast({ title: '上次提交未确认，请到我的社区帖子核对结果', icon: 'none' });
       return;
     }
@@ -758,8 +757,7 @@ definePage({
 
     try {
       if (
-        POST_CAPABILITIES.communityV1 &&
-        this._postPublishSubscription &&
+        (this._postPublishSubscription) &&
         !(await this._postPublishSubscription.request('POST_PUBLISH'))
       )
         return;
@@ -792,7 +790,7 @@ definePage({
       this._postPublishSubscription?.dispose();
       this._postPublishSubscription = null;
       this._closePopup(true);
-      if (POST_CAPABILITIES.communityV1) {
+      {
         if (canOpenPublicPostDetail(accepted.lifecycle)) {
           await wxNavigateTo({
             url: `/subpkg_community/pages/detail/detail?postId=${encodeURIComponent(accepted.id)}`,

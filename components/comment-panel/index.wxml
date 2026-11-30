@@ -8,7 +8,7 @@
     <view class="cp-sheet-mask J-mask" data-panel-h="{{panelHeight}}"
       style="opacity:{{maskOpacity}};transition:{{maskTransition}};" catch:touchstart="{{drag.noop}}"
       catch:touchend="{{drag.handleClose}}" catchtouchmove="noop" />
-    
+
     <view class="cp-sheet-content J-sheet" catchtouchmove="noop"
       style="transform: translateY({{sheetTranslateY}}px); transition: {{sheetTransition}};">
       <!-- 拖拽指示条：绑定 touch 事件实现下划关闭 -->
@@ -30,7 +30,7 @@
       </view>
       <!-- 评论列表 scroll -->
       <scroll-view class="cp-scroll" scroll-y enhanced bounces="{{false}}" show-scrollbar="{{false}}"
-        upper-threshold="15" bindscrolltolower="onScrollToLower" 
+        upper-threshold="15" bindscrolltolower="onScrollToLower"
         bindtouchstart="{{drag.scrollStart}}" bindtouchmove="{{drag.scrollMove}}" bindtouchend="{{drag.scrollEnd}}"
         data-panel-h="{{panelHeight}}" data-at-top="{{atScrollTop}}">
         <view class="cp-list">
@@ -231,10 +231,7 @@
       <view wx:if="{{!comment.placeholder}}" class="cp-comment__header cp-author">
         <text class="cp-comment__name">{{comment.mentorAnswer.profileAtAnswer.realName || comment.nickName}}</text>
         <view wx:if="{{comment.mentorAnswer.currentCertification.state === 'VALID'}}" class="cp-author__badge">
-          <operator-badge kind="mentor" historical mentor="{{comment.mentorAnswer.profileAtAnswer}}" />
-        </view>
-        <view class="cp-author__badge" wx:if="{{postType !== 'MENTOR_QA' && comment.isPlatformOperator === true}}">
-          <operator-badge />
+          <mentor-badge historical mentor="{{comment.mentorAnswer.profileAtAnswer}}" />
         </view>
       </view>
       <view wx:if="{{!comment.placeholder && comment.kind === 'MENTOR_ANSWER'}}" class="cp-mentor">
@@ -320,9 +317,6 @@
           <text class="cp-reply__name">{{answer && reply.userId === answer.userId ? answer.nickName : reply.nickName}}</text>
           <text wx:if="{{answer && reply.userId === answer.userId}}" class="cp-role">答主</text>
           <text wx:if="{{postType === 'MENTOR_QA' && questionAuthorId && reply.userId === questionAuthorId}}" class="cp-role cp-role--asker">提问人</text>
-          <view class="cp-author__badge" wx:if="{{postType !== 'MENTOR_QA' && reply.isPlatformOperator === true}}">
-            <operator-badge />
-          </view>
         </view>
         <text class="cp-reply__to" wx:if="{{reply.replyToName || (answer && reply.replyToUserId === answer.userId)}}">
           <text class="cp-reply_to_title">回复</text>

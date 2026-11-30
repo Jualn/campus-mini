@@ -72,8 +72,7 @@ response = {
   avatarUrl: null,
   backgroundUrl: null,
   bio: '',
-  isPlatformOperator: false,
-};
+  };
 assert.deepEqual(JSON.parse(JSON.stringify(await service.getCurrentProfile())), response);
 assert.equal(calls.at(-1).args[0], '/v1/users/me/profile');
 assert.equal(calls.at(-1).args[2].sensitive, true);
@@ -84,8 +83,7 @@ const completeProfile = response;
 response = { ...response };
 delete response.backgroundUrl;
 await assert.rejects(service.getCurrentProfile(), /Invalid canonical/, 'Missing background is not a cleared background');
-response = { ...completeProfile, userId: 'operator/2', isPlatformOperator: true, backgroundUrl: 'https://example.com/background' };
-assert.equal((await service.getPublicProfile('operator/2')).isPlatformOperator, true);
+response = { ...completeProfile, userId: 'operator/2', backgroundUrl: 'https://example.com/background' };
 assert.equal((await service.getPublicProfile('operator/2')).backgroundUrl, 'https://example.com/background');
 assert.equal(calls.at(-1).args[0], '/v1/users/operator%2F2/profile');
 assert.equal(response.nickname, '同学甲', 'Duplicate display names are valid');
@@ -99,8 +97,7 @@ response = {
   avatarUrl: null,
   backgroundUrl: null,
   bio: '',
-  isPlatformOperator: false,
-};
+  };
 const simulated = service;
 await simulated.updateUserInfo({ bio: '', role: 2, userId: 'wrong', avatarUrl: 'untrusted' });
 assert.equal(calls.at(-1).method, 'post');

@@ -74,7 +74,6 @@ export interface Comment {
     userId: string;
     nickname: string;
     avatarUrl: string | null;
-    isPlatformOperator: boolean;
   };
   createdAt: string;
   parentId?: string;
@@ -246,7 +245,6 @@ export function mapComment(value: unknown, articleId: string): Comment {
       userId: id(a.userId),
       nickname: string(a.nickname),
       avatarUrl: a.avatarUrl === null ? null : string(a.avatarUrl),
-      isPlatformOperator: boolean(a.isPlatformOperator),
     },
     createdAt: string(r.createdAt),
     likeCount: interactionCount(r.likeCount),

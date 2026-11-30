@@ -50,7 +50,7 @@ view=edit 的强 ETag 覆盖完整编辑表示；动态可编辑动作和 QA 内
 
 ## 能力与验证边界
 
-[POST_CAPABILITIES](../../config/post-capabilities.ts) 当前开启 communityV1、organization、mentorQa、mentorAnswers，关闭 legacyNormalProvider，启用社区、分类话题、答疑提问和正式回答入口。未知或缺失类型不再按旧 NORMAL-only Provider 回退。mentorAnswers 只控制一级正式回答，不控制普通二级讨论。客户端启用不代表 Provider 运行验收，不绕过可信绑定、服务端授权、问题版本或内容保护；历史身份与公开资格仍由 Provider 裁决，不能自动重建历史身份或公开旧回复。
+当前社区、分类话题、答疑提问和正式回答入口直接接入正式 Provider；客户端发布开关已删除。未知或缺失类型不回退为 NORMAL；导师回答仍依据服务端 commentPermission。客户端启用不代表 Provider 运行验收，不绕过可信绑定、服务端授权、问题版本或内容保护；历史身份与公开资格仍由 Provider 裁决，不能自动重建历史身份或公开旧回复。
 
 普通帖子与导师问题编辑消费 canonical `editPostViaPost`：POST /v1/post/{postId}:edit，保持原 GET view=edit、If-Match、无包装响应及新 ETag。共享请求边界仍拒绝不受支持的原生 PATCH，不做全局方法改写。Provider 提供兼容入口须先于客户端发布；本地实现/模拟不代表部署或真机验收。
 

@@ -13,7 +13,6 @@ import {
 import { mapReadingArticle, type BodyNode } from '../../services/article-body';
 import { formatTime, TimeStyle } from '../../../utils/time-util';
 import { isAuthError, isHttpError } from '../../../utils/error';
-import { ARTICLE_CAPABILITIES } from '../../services/article-capabilities';
 import { getFavorite, setFavorite } from '../../services/article-favorite';
 import { mapFiles, mapSource, type ArticleFile } from '../../services/article-files';
 import { watchCurrentAccount } from '../../../actions/current-user';
@@ -32,7 +31,7 @@ definePage({
     likePending: false,
     interactionError: '',
     focusCommentId: '',
-    contentV1: ARTICLE_CAPABILITIES.contentV1,
+    contentV1: true,
     files: [] as ArticleFile[],
     source: null as ReturnType<typeof mapSource>,
     favorited: false,
@@ -161,8 +160,8 @@ definePage({
       const raw = await getArticle(this._id);
       const reading = mapReadingArticle(raw);
       const extras = raw as Record<string, unknown>;
-      const files = ARTICLE_CAPABILITIES.contentV1 ? mapFiles(extras.attachments) : undefined;
-      const source = ARTICLE_CAPABILITIES.contentV1 ? mapSource(extras.source) : null;
+      const files = mapFiles(extras.attachments);
+      const source = mapSource(extras.source);
       if (!this._alive || generation !== this._generation) return;
       if (reading.article.id !== this._id) throw new Error('文章响应目标不正确');
       this._nodes = reading.nodes;
@@ -184,12 +183,12 @@ definePage({
         nodes: this._nodes.slice(0, this._rendered),
         hasMoreBody: this._rendered < this._nodes.length,
       });
-      if (category.parentId && ARTICLE_CAPABILITIES.contentV1)
+      if (category.parentId && true)
         void this.loadParentPresentation(category.parentId, generation);
       void wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] });
       this.emit();
       void this.loadLike(generation);
-      if (ARTICLE_CAPABILITIES.contentV1) void this.loadFavorite(generation);
+      void this.loadFavorite(generation);
       if (!this._viewReported) {
         // Explicit POST, one attempt per page instance; never replay an unknown outcome.
         this._viewReported = true;
@@ -236,7 +235,7 @@ definePage({
     });
   },
   async loadFavorite(generation: number) {
-    if (!ARTICLE_CAPABILITIES.contentV1) return;
+    {}
     const favoriteGeneration = ++this._favoriteGeneration;
     try {
       const favorited = await getFavorite(this._id);
@@ -260,8 +259,7 @@ definePage({
   },
   async favorite() {
     if (
-      !ARTICLE_CAPABILITIES.contentV1 ||
-      !this.data.favoriteReady ||
+      (!this.data.favoriteReady) ||
       this.data.favoritePending ||
       !this.data.article
     )

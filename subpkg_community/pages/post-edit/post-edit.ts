@@ -21,7 +21,6 @@ import { TARGET_TYPES } from '../../../utils/constants';
 import { showErrorToast, showInfoToast, showSuccessToast } from '../../../utils/notify';
 import { getCurrentIdentity, watchCurrentIdentity } from '../../../actions/current-user';
 import { pendingPostCreation } from '../../../actions/post-creation';
-import { POST_CAPABILITIES } from '../../../config/post-capabilities';
 import { getPostCategories } from '../../../services/post-dictionary';
 import { getEditablePost, editPost } from '../../../services/post';
 import type {
@@ -68,7 +67,6 @@ Page({
     postType: 'NORMAL',
     postId: '',
     title: '',
-    organizationEnabled: POST_CAPABILITIES.organization,
     categories: [] as PostCategory[],
     categoryId: '',
     categoryName: '',
@@ -132,7 +130,7 @@ Page({
       lockReady: !query.postId,
     });
     if (query.postId) void this.loadEditable(query.postId);
-    else if (POST_CAPABILITIES.organization) void this.loadCategories();
+    else void this.loadCategories();
     const sys = wxGetWindowInfo();
     const safeBottom = sys.screenHeight - sys.safeArea.bottom;
 
@@ -209,12 +207,10 @@ Page({
         editReady: true,
         canSubmit: true,
       });
-      if (POST_CAPABILITIES.organization) void this.loadCategories();
+      void this.loadCategories();
       // The editable ETag stays separate from dynamic lock facts in the author's private read.
-      const detail = POST_CAPABILITIES.communityV1
-        ? await this.refreshEditContext(postId)
-        : await postAction.getPostDetail(postId).catch(() => null);
-      if (!POST_CAPABILITIES.communityV1) this.setData({ contentLocked: false, lockReady: true });
+      const detail = await this.refreshEditContext(postId);
+      {}
       if (!detail) return;
       if (!this.isAlive()) return;
       this.setData({
@@ -298,7 +294,7 @@ Page({
   async retryConflict() {
     try {
       this._latest = await getEditablePost(this.data.postId);
-      if (POST_CAPABILITIES.communityV1) await this.refreshEditContext(this.data.postId);
+      await this.refreshEditContext(this.data.postId);
       if (this.isAlive())
         this.setData({ conflictContent: JSON.stringify(this._latest.post, null, 2) });
     } catch (error) {
@@ -403,7 +399,6 @@ Page({
       canSubmit:
         content.trim().length > 0 ||
         (this.data.postType === 'NORMAL' &&
-          POST_CAPABILITIES.communityV1 &&
           this.data.images.length > 0),
     });
     this.syncLeaveGuard();
@@ -426,7 +421,7 @@ Page({
         selectedFiles: [...this.data.selectedFiles, ...selectedFiles],
         canSubmit:
           this.data.content.trim().length > 0 ||
-          (this.data.postType === 'NORMAL' && POST_CAPABILITIES.communityV1),
+          (this.data.postType === 'NORMAL'),
       });
     } catch (error) {
       if (this.isAlive() && owner === getCurrentIdentity().id)
@@ -456,17 +451,14 @@ Page({
       selectedFiles,
       canSubmit:
         this.data.content.trim().length > 0 ||
-        (this.data.postType === 'NORMAL' && POST_CAPABILITIES.communityV1 && images.length > 0),
+        (this.data.postType === 'NORMAL' && images.length > 0),
     });
     this.syncLeaveGuard();
   },
 
   // ─── 话题 ────────────────────────────────────────────────
   onAddTopic() {
-    if (!this.data.organizationEnabled) {
-      showInfoToast('话题服务尚未开放');
-      return;
-    }
+
     this.setData({ showTopicInput: !this.data.showTopicInput });
   },
 
@@ -513,10 +505,7 @@ Page({
       return;
     if (
       this.data.postType === 'MENTOR_QA' &&
-      (!POST_CAPABILITIES.mentorQa ||
-        !POST_CAPABILITIES.organization ||
-        !POST_CAPABILITIES.communityV1 ||
-        !this.data.categoryId ||
+      ((!this.data.categoryId) ||
         !this.data.content.trim())
     ) {
       showInfoToast('答疑尚未开放或未选择分类');
@@ -524,8 +513,8 @@ Page({
     }
 
     const content = this.data.content.trim();
-    if (!content && !(POST_CAPABILITIES.communityV1 && this.data.images.length)) return;
-    if (POST_CAPABILITIES.communityV1 && !this._base && pendingPostCreation('post')) {
+    if (!content && !((this.data.images.length))) return;
+    if ((!this._base) && pendingPostCreation('post')) {
       this.setData({ recoveryNotice: '上次提交结果未确认，请先核对提交结果' });
       return;
     }
@@ -594,15 +583,13 @@ Page({
           title: this.data.title || null,
           content,
           attachmentItems,
-          ...(this.data.organizationEnabled
-            ? {
+          ...({
                 postType: this.data.postType as 'NORMAL' | 'MENTOR_QA',
                 categoryId: this.data.categoryId || null,
                 topicIds,
-              }
-            : {}),
+              }),
         });
-        if (POST_CAPABILITIES.communityV1 && this.isAlive()) {
+        if ((this.isAlive())) {
           this._leaveGuard?.(false);
           this._publishAccepted = true;
           if (canOpenPublicPostDetail(accepted.lifecycle)) {
@@ -634,9 +621,7 @@ Page({
     } catch (err) {
       if (!this.isAlive()) return;
       this.setData({
-        recoveryNotice: POST_CAPABILITIES.communityV1
-          ? '草稿已保留。提交结果不确定时，请先核对本人帖子与收据，勿重复发布。'
-          : '草稿已保留，请先核对发布结果。',
+        recoveryNotice: '草稿已保留。提交结果不确定时，请先核对本人帖子与收据，勿重复发布。',
       });
       if (
         err instanceof HttpError &&
@@ -664,7 +649,7 @@ Page({
         this.setData({ conflict: true, conflictContent: '正在读取服务器版本…' });
         try {
           this._latest = await getEditablePost(this.data.postId);
-          if (POST_CAPABILITIES.communityV1) await this.refreshEditContext(this.data.postId);
+          await this.refreshEditContext(this.data.postId);
           if (this.isAlive())
             this.setData({ conflictContent: JSON.stringify(this._latest.post, null, 2) });
         } catch (error) {

@@ -151,3 +151,7 @@ Before finishing:
 5. report checks actually run and any remaining validation gaps.
 
 Do not claim completion based only on code generation or compilation when the changed behavior requires stronger evidence.
+
+## Formal authorization changes
+
+Use `scripts/contracts.lock.json` to pin an explicit Contracts commit. Definition, provider support, necessary consumers and verification belong to the same normal business change. Do not restore scalar roles, public platform operator certification, LEGACY authorization or client capability publication switches. Mentor certification and Person facts remain separate business facts.

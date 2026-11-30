@@ -31,7 +31,6 @@ export interface ReplyItem {
   replyToCommentId?: string;
   replyPermission?: PostWritePermission;
   /** Only confirmed current Profile projections supply this until author Contract exists. */
-  isPlatformOperator?: boolean;
   replyId: string;
   userId: string;
   nickName: string;
@@ -59,7 +58,6 @@ export interface CommentItem {
   threadState?: string;
   replyPermission?: PostWritePermission;
   /** Only confirmed current Profile projections supply this until author Contract exists. */
-  isPlatformOperator?: boolean;
   commentId: string;
   userId: string;
   nickName: string;
@@ -95,7 +93,6 @@ export interface PostCardItem extends PostOrganization {
   displayTitle?: string;
   qaStateLabel?: string;
   /** Only confirmed current Profile projections supply this until author Contract exists. */
-  isPlatformOperator?: boolean;
   id: string;
   userId: string;
   avatarUrl: string;
@@ -378,7 +375,6 @@ export interface PostDetail extends PostOrganization {
   _avatarChar: string;
   userId: string;
   nickname: string;
-  isPlatformOperator?: boolean;
   createdAtText: string;
   // ipLocation?: string;
   // handle?: string;

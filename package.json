@@ -22,7 +22,10 @@
     "test:post-community": "node scripts/test-post-community.mjs",
     "test:content-presentation": "node scripts/test-content-presentation.mjs",
     "test:post-mentor-qa": "node scripts/test-post-mentor-qa.mjs",
-    "test:security-foundation": "node scripts/test-security-foundation.mjs"
+    "test:security-foundation": "node scripts/test-security-foundation.mjs",
+    "contracts:pin": "node scripts/pin-contracts.mjs",
+    "contracts:check": "node scripts/contract-input.mjs",
+    "test:authorization": "node scripts/test-current-user.mjs && node scripts/test-profile-contract.mjs && pnpm test:rbac && pnpm test:mentor-qa-v1 && pnpm test:people-qualification"
   },
   "keywords": [],
   "author": "",

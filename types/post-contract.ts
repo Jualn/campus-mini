@@ -63,7 +63,6 @@ export interface PostAuthor {
   id: string;
   nickname?: string | null;
   avatarUrl?: string | null;
-  platformOperator?: boolean;
 }
 export interface PostListBO
   extends Omit<LegacyPostListBO, 'title' | 'author' | 'publishedAt'>, PostOrganization {
