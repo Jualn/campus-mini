@@ -12,14 +12,14 @@ const shareImages = {
 const configs = {
   develop: {
     defaultShareImageUrl: shareImages.test,
-    baseURL: 'https://test.jualn.cn',
+    baseURL: 'https://api.dev.jualn.cn',
     timeout: 10000,
     logLevel: 'debug',
     notificationPollIntervalMs: 20000,
   },
   trial: {
     defaultShareImageUrl: shareImages.test,
-    baseURL: 'https://test.jualn.cn',
+    baseURL: 'https://api.dev.jualn.cn',
     timeout: 10000,
     logLevel: 'warn',
     notificationPollIntervalMs: 20000,

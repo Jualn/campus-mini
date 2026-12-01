@@ -6,7 +6,7 @@
 
 COS 公开/私有用途、URL 归属及迁移以 [Backend COS 架构](../../../backend/docs/architecture.md#22-cos-环境与访问类别隔离) 为共同入口。普通读取用后端 URL；公开上传地址由 utils/cos.ts 消费凭证构建；私有材料按业务 access 接口短期授权。静态分享图集中在 config/index.ts 的 defaultShareImageUrl，随环境域名切换，不在页面替换业务 URL。
 
-小程序 config/index.ts 中 develop（开发版）与 trial（体验版）连接 https://test.jualn.cn，release（正式版）连接 https://api.jualn.cn。这里只选择 API 环境与公共静态分享图；不在客户端配置 COS 长期密钥或按环境写死四个桶。公开/私有上传均使用对应后端凭证返回的 bucket/region/objectKeys，普通展示 URL 由业务接口返回，私有读取由 access 接口临时签名。测试 API 本身仍须部署测试 COS 配置；仅客户端 envVersion 不足以证明存储隔离。
+小程序 config/index.ts 中 develop（开发版）与 trial（体验版）连接 https://api.dev.jualn.cn，release（正式版）连接 https://api.jualn.cn。DEV 公网联调入口由 Operations 管理；自动化 TEST 是独立资源，Node HTTP 测试通过各自显式 loopback 变量接入，小程序 develop/trial 不因此自动指向 TEST。这里只选择 API 环境与公共静态分享图；不在客户端配置 COS 长期密钥或按环境写死四个桶。公开/私有上传均使用对应后端凭证返回的 bucket/region/objectKeys，普通展示 URL 由业务接口返回，私有读取由 access 接口临时签名。测试 API 本身仍须部署测试 COS 配置；仅客户端 envVersion 不足以证明存储隔离。
 
 填写位置：后端 .env.dev / .env.prod 内的 COS_PUBLIC_URL_PREFIX（完整 HTTPS 前缀）、COS_CUSTOM_DOMAIN（主机名）以及各自 COS_BUCKET / COS_PRIVATE_BUCKET；COS 与其他服务配置放在同一环境文件中，旧桶配置注释保留，由启动器加载对应环境变量。静态分享图在 config/index.ts 的 shareImages.test / shareImages.production 填写完整图片 URL。当前分享图仍使用旧地址，待域名验证后按切换清单更新。
 

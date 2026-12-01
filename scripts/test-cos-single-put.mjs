@@ -14,7 +14,7 @@ for (const envVersion of ['develop', 'trial', 'release']) {
     exports: configExports,
     wx: { getAccountInfoSync: () => ({ miniProgram: { envVersion } }) },
   });
-  assert.equal(configExports.default.baseURL, envVersion === 'release' ? 'https://api.jualn.cn' : 'https://test.jualn.cn');
+  assert.equal(configExports.default.baseURL, envVersion === 'release' ? 'https://api.jualn.cn' : 'https://api.dev.jualn.cn');
 }
 const requests = [];
 let size = 100;
@@ -69,4 +69,4 @@ for (const environment of ['test', 'prod']) for (const visibility of ['public', 
   await exports.uploadCosFile({credential:{...credential,bucket,region:'ap-nanjing'},filePath:'/tmp/synthetic-proof.pdf',contentType:'application/pdf',singlePut:true});
   assert.equal(new URL(requests[0].url).hostname,`${bucket}.cos.ap-nanjing.myqcloud.com`);
 }
-console.log('PASS develop/trial use test API, release uses production API; all four upload targets follow server-issued credentials. Synthetic transport only.');
+console.log('PASS develop/trial use DEV API, release uses production API; all four upload targets follow server-issued credentials. Synthetic transport only.');
