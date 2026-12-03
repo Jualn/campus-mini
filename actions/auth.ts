@@ -1,6 +1,7 @@
 // auth.ts
 import * as authService from '../services/auth';
-import { wxLogin } from '../utils/wx-promise';
+import { wxLogin, wxShowModal } from '../utils/wx-promise';
+import { isHttpError } from '../utils/error';
 import { storage, STORAGE_KEYS } from '../utils/storage';
 import { appStore } from '../stores/index';
 import { clearUserState } from '../stores/helper';
@@ -71,7 +72,7 @@ export const ensureLogin = (options: { interactive?: boolean } = {}) => {
   if (_loginPromise) return _loginPromise;
 
   const generation = authGeneration;
-  _loginPromise = _doLogin()
+  _loginPromise = _doLogin(options.interactive === true)
     .catch((err: unknown) => {
       if (generation === authGeneration) clearAuth();
       throw err;
@@ -82,13 +83,31 @@ export const ensureLogin = (options: { interactive?: boolean } = {}) => {
   return _loginPromise;
 };
 
-const _doLogin = async () => {
+async function requestLogin(interactive: boolean) {
+  const { code } = await wxLogin();
+  try {
+    return await authService.login({ code });
+  } catch (error) {
+    if (!interactive || !isHttpError(error) || error.problemType !== '/problems/wechat-binding-required') throw error;
+    const response = await wxShowModal({
+      title: '接续原账号',
+      editable: true,
+      placeholderText: '输入在手机网页使用的邀请码',
+      confirmText: '接续',
+    });
+    if (!response.confirm) throw error;
+    const invitationCode = (response.content ?? '').trim();
+    if (!/^[A-Za-z0-9_-]{24,64}$/.test(invitationCode)) throw new Error('邀请码格式有误，请重新输入');
+    const fresh = await wxLogin();
+    return authService.bindMobileWeb(fresh.code, invitationCode);
+  }
+}
+
+const _doLogin = async (interactive: boolean) => {
   const generation = authGeneration;
   log.info('开始登录');
 
-  const { code } = await wxLogin();
-
-  const response = await authService.login({ code });
+  const response = await requestLogin(interactive);
 
   // 解构返回的数据（ResultLoginVO.data）
   const { token, userInfo } = response;

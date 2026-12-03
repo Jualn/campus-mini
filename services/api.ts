@@ -21,6 +21,10 @@ export const api = {
     logout: (token: string) => http.post<void>('/v1/auth/logout', undefined, { auth: 'none', retryAuth: false, sensitive: true, headers: { Authorization: `Bearer ${token}` } }),
     login: (payload: ApiTypes.LoginRequest) =>
       http.post<ApiTypes.LoginVO>('/v1/auth/login', payload, { auth: 'none', sensitive: true }),
+    bindMobileWeb: (payload: { code: string; invitationCode: string }) =>
+      http.post<ApiTypes.LoginVO>('/v1/auth/mobile-web/wechat-binding', payload, {
+        auth: 'none', retryAuth: false, sensitive: true,
+      }),
   },
 
   user: {

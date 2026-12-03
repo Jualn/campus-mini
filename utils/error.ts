@@ -88,6 +88,9 @@ export function getHttpErrorMessage(
   serverMessage?: string,
   problemType?: string,
 ): string {
+  if (problemType === '/problems/wechat-binding-required') return '请用邀请码接续原账号';
+  if (problemType === '/problems/mobile-invitation-invalid') return '邀请码已失效或与原账号不一致';
+  if (problemType === '/problems/openid-already-linked') return '该微信已绑定其他账号，请联系管理员';
   if (problemType === '/problems/mentor-question-version-stale')
     return '问题已更新，回答草稿已保留，请重新阅读并核对问题';
   if (problemType === '/problems/mentor-question-content-locked')
