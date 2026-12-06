@@ -1,6 +1,7 @@
-// Hand-maintained consumer: points-v1-r6 / unified-v1-r4.
+// Hand-maintained consumer: service-hours-r1 (Contracts ee90d3b).
+// Integer points applications/ledger/summary are retired; recognized service hours are the facts.
 import { httpWithMeta } from '../../utils/request';
-import { AuthError, HttpError, isHttpError, isNetworkError, isAuthError } from '../../utils/error';
+import { AuthError, HttpError, isNetworkError, isAuthError, isHttpError } from '../../utils/error';
 import { getCurrentIdentity, watchCurrentIdentity } from '../../actions/current-user';
 import {
   requireCurrentPerson,
@@ -8,66 +9,148 @@ import {
   personBindingEpoch,
 } from '../../services/person-binding';
 
-export type ApplicationStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CLOSED';
-export type LedgerKind = 'GRANT' | 'REVERSAL' | 'CORRECTION_GRANT';
-export interface ApplicationCreate {
-  title: string;
-  description: string;
-  fileIds: string[];
-  acceptingOrganizationId: string;
+export type ProposalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CLOSED';
+export type ServiceCategory = 'VOLUNTEERING' | 'DUTY_SERVICE';
+export interface ServiceDateRange {
+  from: string;
+  through: string;
 }
-export interface AcceptanceBasis {
-  status: 'BOUND';
+export type ServiceOccurrence =
+  | { kind: 'DATE'; date: string }
+  | { kind: 'PERIOD'; period: ServiceDateRange; sourceOrdinal: string };
+export type ServiceAttendanceRule =
+  | { mode: 'FIXED'; minutes: number }
+  | { mode: 'CHECK_IN_OUT'; startsAt: string; endsAt: string }
+  | { mode: 'MANUAL' };
+export interface ServiceItem {
+  itemId: string;
   organizationId: string;
-  membershipId: string;
-}
-export interface PointApplication extends Omit<ApplicationCreate, 'acceptingOrganizationId'> {
-  applicationId: string;
-  applicantUserId: string;
-  personId: string;
-  personName: string;
-  acceptingOrganizationName: string;
-  accounting: {
-    status: 'NONE' | 'EFFECTIVE' | 'REVOKED';
-    effectivePoints: number;
-    effectiveLedgerId?: string;
-  };
-  submittedBindingId: string;
+  category: ServiceCategory;
+  title: string;
+  activityId?: string;
+  status: 'ACTIVE' | 'CANCELLED';
   createdAt: string;
-  status: ApplicationStatus;
-  reviewerUserId?: string;
-  reviewedAt?: string;
-  reviewNote?: string;
-  awardedPoints?: number;
-  grantLedgerId?: string;
-  // r5 requires the original frozen acceptance cycle; no legacy dual read.
-  acceptanceBasis: AcceptanceBasis;
-  closedAt?: string;
-  closedByUserId?: string;
-  closureReason?: string;
 }
-export interface PointLedger {
-  ledgerId: string;
+export interface ServiceSession {
+  sessionId: string;
+  itemId: string;
+  title: string;
+  occurrence: ServiceOccurrence;
+  attendanceRule: ServiceAttendanceRule;
+  status: 'ACTIVE' | 'CANCELLED';
+}
+export type ParticipantState = 'ASSIGNED' | 'REMOVED' | 'ABSENT' | 'EFFECTIVE' | 'REVOKED';
+export type AttendanceIssue = 'MISSING_CHECK_IN' | 'MISSING_CHECK_OUT' | 'NO_EFFECTIVE_TIME';
+export interface ServiceParticipant {
   personId: string;
-  applicantUserId: string;
-  submittedBindingId: string;
-  acceptanceBasis: AcceptanceBasis;
-  applicationId: string;
-  kind: LedgerKind;
-  pointsDelta: number;
-  operatorUserId: string;
+  displayName: string;
+  sessionId: string;
+  source: 'PERSON_SELECTION' | 'ACTIVITY_REGISTRATION' | 'IMPORT' | 'PROPOSAL' | 'MANUAL';
+  registrationId?: string;
+  state: ParticipantState;
+  checkInAt?: string;
+  checkOutAt?: string;
+  candidateMinutes?: number;
+  recordId?: string;
+  version: string;
+  attendanceIssue?: AttendanceIssue;
+}
+export interface ServiceMyAssignment {
+  item: ServiceItem;
+  session: ServiceSession;
+  participation: ServiceParticipant;
+}
+export interface ServiceRecord {
+  recordId: string;
+  itemId: string;
+  itemTitle: string;
+  sessionId: string;
+  personId: string;
+  personDisplayName: string;
+  organizationId: string;
+  category: ServiceCategory;
+  occurrence: ServiceOccurrence;
+  source: 'PARTICIPATION' | 'MANUAL' | 'IMPORT' | 'PROPOSAL';
+  state: 'EFFECTIVE' | 'REVOKED';
+  minutes?: number;
+  version: string;
+  ruleVersion: 'service-hours-r1';
+  recognizedAt: string;
+}
+export interface ServiceRecordRevision {
+  version: string;
+  action: 'RECOGNIZE' | 'CORRECT' | 'REVOKE';
+  minutes?: number;
+  actorUserId: string;
+  actedAt: string;
   reason?: string;
-  createdAt: string;
-  originalLedgerId?: string;
-  correctionId?: string;
-  basis?: string;
+  proposalId?: string;
+  importId?: string;
 }
-export interface PointSummary {
+export interface ServiceRecordHistory {
+  record: ServiceRecord;
+  revisions: ServiceRecordRevision[];
+}
+export type ProposalKind = 'MISSING_RECORD' | 'ATTENDANCE_EXCEPTION' | 'DURATION_CORRECTION';
+export type ProposalTarget =
+  | { kind: 'SESSION'; sessionId: string }
+  | { kind: 'RECORD'; recordId: string; expectedVersion: string }
+  | { kind: 'OFFLINE'; title: string; date: string };
+export interface ProposalCreate {
+  organizationId: string;
+  category: ServiceCategory;
+  kind: ProposalKind;
+  target: ProposalTarget;
+  claimedMinutes: number;
+  description: string;
+  fileIds?: string[];
+}
+export interface ProposalDecision {
+  actorUserId: string;
+  decidedAt: string;
+  reason: string;
+  recognizedMinutes?: number;
+  recordId?: string;
+  recordVersion?: string;
+}
+export interface ServiceProposal {
+  proposalId: string;
   personId: string;
-  balance: number;
-  totalGranted: number;
-  totalReversed: number;
+  personDisplayName: string;
+  submittedUserId: string;
+  submittedBindingId: string;
+  membershipId: string;
+  submittedAt: string;
+  submission: ProposalCreate;
+  status: ProposalStatus;
+  resolution?: ProposalDecision;
+}
+export interface ServiceMetrics {
+  volunteeringMinutes: number;
+  volunteeringCount: number;
+  volunteeringPoints: string;
+  dutyMinutes: number;
+  dutyCount: number;
+  dutyPoints: string;
+  totalPoints: string;
+}
+export interface ServiceMySummary {
+  ruleVersion: 'service-hours-r1';
   evaluatedAt: string;
+  excludedPartialPeriodCount: number;
+  metrics: ServiceMetrics;
+}
+export interface CursorPage<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+export interface CursorQuery {
+  cursor?: string;
+  limit?: number;
+}
+export interface DateRangeQuery {
+  from?: string;
+  through?: string;
 }
 export type PointEligibility = { evaluatedAt: string } & (
   | { eligible: true; reason?: never }
@@ -90,16 +173,6 @@ export interface AcceptingOrganizations {
   evaluatedAt: string;
   items: AcceptingOrganization[];
 }
-export interface PointPage<T> {
-  items: T[];
-  page: number;
-  pageSize: number;
-  totalItems: number;
-}
-export interface PageQuery {
-  page?: number;
-  pageSize?: number;
-}
 export interface FileDeclaration {
   fileName: string;
   kind: 'IMAGE' | 'PDF' | 'WORD' | 'VIDEO';
@@ -117,7 +190,7 @@ export interface PointFile extends FileDeclaration {
   fileId: string;
   ownerUserId: string;
   createdAt: string;
-  applicationId?: string;
+  proposalId?: string;
   unboundExpiresAt?: string;
 }
 export interface PointFileCredentials {
@@ -138,6 +211,7 @@ export interface PointFileAccess {
 }
 
 const base = '/v1/users/me/points';
+const assignmentBase = '/v1/users/me/service-assignments';
 const options = { auth: 'required' as const, retryAuth: false, sensitive: true };
 let generation = 0;
 let owner = getCurrentIdentity().id;
@@ -165,8 +239,8 @@ export function pointSession() {
   };
 }
 function invalid(): never {
-  throw new HttpError(502, 'Invalid Points response', {
-    userMessage: '积分服务响应异常，请重新查询',
+  throw new HttpError(502, 'Invalid service-hours response', {
+    userMessage: '服务时长响应异常，请重新查询',
   });
 }
 function object(value: unknown): Record<string, unknown> {
@@ -197,109 +271,268 @@ function time(value: unknown): string {
     return invalid();
   return value;
 }
+export function serviceDate(value: unknown): string {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value)) return invalid();
+  const parsed = new Date(`${value}T00:00:00Z`);
+  // Reject rolled-over dates such as 2026-11-31 that Date.parse would silently normalize.
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value)
+    return invalid();
+  return value;
+}
+function decimal(value: unknown): string {
+  if (typeof value !== 'string' || !/^(0|[1-9][0-9]*)\.[0-9]{2}$/.test(value)) return invalid();
+  return value;
+}
 function absent(raw: Record<string, unknown>, keys: string[]) {
   if (keys.some((k) => k in raw)) invalid();
 }
-function ids(value: unknown): string[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 9) return invalid();
+function enumOf<T extends string>(value: unknown, allowed: readonly T[]): T {
+  if (typeof value !== 'string' || !allowed.includes(value as T)) return invalid();
+  return value as T;
+}
+function only(raw: Record<string, unknown>, keys: string[]) {
+  if (Object.keys(raw).some((k) => !keys.includes(k))) invalid();
+}
+function occurrence(value: unknown): ServiceOccurrence {
+  const r = object(value);
+  if (r.kind === 'DATE') {
+    only(r, ['kind', 'date']);
+    return { kind: 'DATE', date: serviceDate(r.date) };
+  }
+  if (r.kind !== 'PERIOD') return invalid();
+  only(r, ['kind', 'period', 'sourceOrdinal']);
+  const period = object(r.period);
+  only(period, ['from', 'through']);
+  const from = serviceDate(period.from),
+    through = serviceDate(period.through);
+  if (from > through) invalid();
+  return { kind: 'PERIOD', period: { from, through }, sourceOrdinal: text(r.sourceOrdinal, 200) };
+}
+function attendanceRule(value: unknown): ServiceAttendanceRule {
+  const r = object(value);
+  if (r.mode === 'FIXED') {
+    only(r, ['mode', 'minutes']);
+    return { mode: 'FIXED', minutes: integer(r.minutes, 1, 2147483647) };
+  }
+  if (r.mode === 'CHECK_IN_OUT') {
+    only(r, ['mode', 'startsAt', 'endsAt']);
+    const startsAt = time(r.startsAt),
+      endsAt = time(r.endsAt);
+    if (Date.parse(startsAt) >= Date.parse(endsAt)) invalid();
+    return { mode: 'CHECK_IN_OUT', startsAt, endsAt };
+  }
+  if (r.mode !== 'MANUAL') return invalid();
+  only(r, ['mode']);
+  return { mode: 'MANUAL' };
+}
+function item(value: unknown): ServiceItem {
+  const r = object(value);
+  const result: ServiceItem = {
+    itemId: pointId(r.itemId),
+    organizationId: pointId(r.organizationId),
+    category: enumOf(r.category, ['VOLUNTEERING', 'DUTY_SERVICE'] as const),
+    title: text(r.title, 200),
+    status: enumOf(r.status, ['ACTIVE', 'CANCELLED'] as const),
+    createdAt: time(r.createdAt),
+  };
+  if ('activityId' in r) result.activityId = pointId(r.activityId);
+  return result;
+}
+function session(value: unknown): ServiceSession {
+  const r = object(value);
+  return {
+    sessionId: pointId(r.sessionId),
+    itemId: pointId(r.itemId),
+    title: text(r.title, 200),
+    occurrence: occurrence(r.occurrence),
+    attendanceRule: attendanceRule(r.attendanceRule),
+    status: enumOf(r.status, ['ACTIVE', 'CANCELLED'] as const),
+  };
+}
+function participant(value: unknown, personId: string): ServiceParticipant {
+  const r = object(value);
+  const pid = pointId(r.personId);
+  if (pid !== personId) invalid();
+  const result: ServiceParticipant = {
+    personId: pid,
+    displayName: text(r.displayName, 200),
+    sessionId: pointId(r.sessionId),
+    source: enumOf(r.source, [
+      'PERSON_SELECTION',
+      'ACTIVITY_REGISTRATION',
+      'IMPORT',
+      'PROPOSAL',
+      'MANUAL',
+    ] as const),
+    state: enumOf(r.state, ['ASSIGNED', 'REMOVED', 'ABSENT', 'EFFECTIVE', 'REVOKED'] as const),
+    version: text(r.version, 128),
+  };
+  if ('registrationId' in r) result.registrationId = pointId(r.registrationId);
+  if ('checkInAt' in r) result.checkInAt = time(r.checkInAt);
+  if ('checkOutAt' in r) result.checkOutAt = time(r.checkOutAt);
+  if ('candidateMinutes' in r) result.candidateMinutes = integer(r.candidateMinutes, 1, 2147483647);
+  if ('recordId' in r) result.recordId = pointId(r.recordId);
+  if ('attendanceIssue' in r)
+    result.attendanceIssue = enumOf(r.attendanceIssue, [
+      'MISSING_CHECK_IN',
+      'MISSING_CHECK_OUT',
+      'NO_EFFECTIVE_TIME',
+    ] as const);
+  return result;
+}
+function assignment(value: unknown, personId: string): ServiceMyAssignment {
+  const r = object(value);
+  const result = {
+    item: item(r.item),
+    session: session(r.session),
+    participation: participant(r.participation, personId),
+  };
+  if (
+    result.session.itemId !== result.item.itemId ||
+    result.participation.sessionId !== result.session.sessionId
+  )
+    invalid();
+  return result;
+}
+function record(value: unknown, personId: string): ServiceRecord {
+  const r = object(value);
+  const pid = pointId(r.personId);
+  if (pid !== personId) invalid();
+  const result: ServiceRecord = {
+    recordId: pointId(r.recordId),
+    itemId: pointId(r.itemId),
+    itemTitle: text(r.itemTitle, 200),
+    sessionId: pointId(r.sessionId),
+    personId: pid,
+    personDisplayName: text(r.personDisplayName, 200),
+    organizationId: pointId(r.organizationId),
+    category: enumOf(r.category, ['VOLUNTEERING', 'DUTY_SERVICE'] as const),
+    occurrence: occurrence(r.occurrence),
+    source: enumOf(r.source, ['PARTICIPATION', 'MANUAL', 'IMPORT', 'PROPOSAL'] as const),
+    state: enumOf(r.state, ['EFFECTIVE', 'REVOKED'] as const),
+    version: text(r.version, 128),
+    ruleVersion: enumOf(r.ruleVersion, ['service-hours-r1'] as const),
+    recognizedAt: time(r.recognizedAt),
+  };
+  if ('minutes' in r) result.minutes = integer(r.minutes, 1, 2147483647);
+  return result;
+}
+function revision(value: unknown): ServiceRecordRevision {
+  const r = object(value);
+  const result: ServiceRecordRevision = {
+    version: text(r.version, 128),
+    action: enumOf(r.action, ['RECOGNIZE', 'CORRECT', 'REVOKE'] as const),
+    actorUserId: pointId(r.actorUserId),
+    actedAt: time(r.actedAt),
+  };
+  if ('minutes' in r) result.minutes = integer(r.minutes, 1, 2147483647);
+  if ('reason' in r) result.reason = text(r.reason, 2000);
+  if ('proposalId' in r) result.proposalId = pointId(r.proposalId);
+  if ('importId' in r) result.importId = pointId(r.importId);
+  return result;
+}
+function recordHistory(value: unknown, personId: string): ServiceRecordHistory {
+  const r = object(value);
+  const result = { record: record(r.record, personId), revisions: [] as ServiceRecordRevision[] };
+  if (!Array.isArray(r.revisions) || !r.revisions.length) invalid();
+  result.revisions = (r.revisions as unknown[]).map(revision);
+  return result;
+}
+function proposalFileIds(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 9) return invalid();
   const result = value.map(pointId);
   if (new Set(result).size !== result.length) return invalid();
   return result;
 }
-function only(raw: Record<string, unknown>, keys: string[]) {
-  if (Object.keys(raw).some((k) => !keys.includes(k))) throw new Error('积分请求含不支持的字段');
-}
-export function applicationBody(value: ApplicationCreate): ApplicationCreate {
+function proposalTarget(value: unknown): ProposalTarget {
   const r = object(value);
-  only(r, ['title', 'description', 'fileIds', 'acceptingOrganizationId']);
-  return {
-    title: text(r.title, 120),
-    description: text(r.description, 10000),
-    fileIds: ids(r.fileIds),
-    acceptingOrganizationId: pointId(r.acceptingOrganizationId),
+  if (r.kind === 'SESSION') {
+    only(r, ['kind', 'sessionId']);
+    return { kind: 'SESSION', sessionId: pointId(r.sessionId) };
+  }
+  if (r.kind === 'RECORD') {
+    only(r, ['kind', 'recordId', 'expectedVersion']);
+    return {
+      kind: 'RECORD',
+      recordId: pointId(r.recordId),
+      expectedVersion: text(r.expectedVersion, 128),
+    };
+  }
+  if (r.kind !== 'OFFLINE') return invalid();
+  only(r, ['kind', 'title', 'date']);
+  return { kind: 'OFFLINE', title: text(r.title, 200), date: serviceDate(r.date) };
+}
+export function proposalBody(value: unknown): ProposalCreate {
+  const r = object(value);
+  only(r, [
+    'organizationId',
+    'category',
+    'kind',
+    'target',
+    'claimedMinutes',
+    'description',
+    'fileIds',
+  ]);
+  const result: ProposalCreate = {
+    organizationId: pointId(r.organizationId),
+    category: enumOf(r.category, ['VOLUNTEERING', 'DUTY_SERVICE'] as const),
+    kind: enumOf(r.kind, [
+      'MISSING_RECORD',
+      'ATTENDANCE_EXCEPTION',
+      'DURATION_CORRECTION',
+    ] as const),
+    target: proposalTarget(r.target),
+    claimedMinutes: integer(r.claimedMinutes, 1, 2147483647),
+    description: text(r.description, 2000),
   };
+  // Normalize to an explicit array so the server echo compares deterministically.
+  result.fileIds = proposalFileIds(r.fileIds);
+  return result;
 }
-function application(value: unknown, personId: string): PointApplication {
+function proposal(value: unknown, personId: string): ServiceProposal {
   const r = object(value);
-  text(r.title, 120);
-  text(r.description, 10000);
-  ids(r.fileIds);
-  pointId(r.applicationId);
-  pointId(r.applicantUserId);
-  pointId(r.submittedBindingId);
-  if (pointId(r.personId) !== personId) invalid();
-  text(r.personName, 100);
-  text(r.acceptingOrganizationName, 200);
-  time(r.createdAt);
-  {
-    const basis = object(r.acceptanceBasis);
-    if (basis.status === 'BOUND') {
-      pointId(basis.organizationId);
-      pointId(basis.membershipId);
-    } else invalid();
-  }
-  if (!['PENDING', 'APPROVED', 'REJECTED', 'CLOSED'].includes(String(r.status))) invalid();
-  if (r.status === 'PENDING' || r.status === 'CLOSED')
-    absent(r, ['reviewerUserId', 'reviewedAt', 'reviewNote', 'awardedPoints', 'grantLedgerId']);
+  const pid = pointId(r.personId);
+  if (pid !== personId) invalid();
+  const result: ServiceProposal = {
+    proposalId: pointId(r.proposalId),
+    personId: pid,
+    personDisplayName: text(r.personDisplayName, 200),
+    submittedUserId: pointId(r.submittedUserId),
+    submittedBindingId: pointId(r.submittedBindingId),
+    membershipId: pointId(r.membershipId),
+    submittedAt: time(r.submittedAt),
+    submission: proposalBody(r.submission),
+    status: enumOf(r.status, ['PENDING', 'APPROVED', 'REJECTED', 'CLOSED'] as const),
+  };
+  if (result.status === 'PENDING') absent(r, ['resolution']);
   else {
-    pointId(r.reviewerUserId);
-    time(r.reviewedAt);
-    if ('reviewNote' in r) text(r.reviewNote, 2000);
+    const d = object(r.resolution);
+    const resolution: ProposalDecision = {
+      actorUserId: pointId(d.actorUserId),
+      decidedAt: time(d.decidedAt),
+      reason: text(d.reason, 2000),
+    };
+    if (result.status === 'APPROVED') {
+      resolution.recognizedMinutes = integer(d.recognizedMinutes, 1, 2147483647);
+      resolution.recordId = pointId(d.recordId);
+      resolution.recordVersion = text(d.recordVersion, 128);
+    } else absent(d, ['recognizedMinutes', 'recordId', 'recordVersion']);
+    result.resolution = resolution;
   }
-  if (r.status === 'APPROVED') {
-    integer(r.awardedPoints, 1, 2147483647);
-    pointId(r.grantLedgerId);
-  } else absent(r, ['awardedPoints', 'grantLedgerId']);
-  if (r.status === 'CLOSED') {
-    time(r.closedAt);
-    pointId(r.closedByUserId);
-    text(r.closureReason, 2000);
-  } else absent(r, ['closedAt', 'closedByUserId', 'closureReason']);
-  const accounting = object(r.accounting);
-  if (accounting.status === 'EFFECTIVE') {
-    if (r.status !== 'APPROVED') invalid();
-    integer(accounting.effectivePoints, 1, 2147483647);
-    pointId(accounting.effectiveLedgerId);
-  } else {
-    if (accounting.status !== (r.status === 'APPROVED' ? 'REVOKED' : 'NONE')) invalid();
-    if (accounting.effectivePoints !== 0) invalid();
-    absent(accounting, ['effectiveLedgerId']);
-  }
-  return r as unknown as PointApplication;
+  return result;
 }
-function ledger(value: unknown, personId: string): PointLedger {
+function metrics(value: unknown): ServiceMetrics {
   const r = object(value);
-  for (const k of [
-    'ledgerId',
-    'personId',
-    'applicationId',
-    'operatorUserId',
-    'applicantUserId',
-    'submittedBindingId',
-  ])
-    pointId(r[k]);
-  if (r.personId !== personId) invalid();
-  const basis = object(r.acceptanceBasis);
-  if (basis.status !== 'BOUND') invalid();
-  pointId(basis.organizationId);
-  pointId(basis.membershipId);
-  if ('reason' in r) text(r.reason, 2000);
-  time(r.createdAt);
-  if (r.kind === 'GRANT') {
-    integer(r.pointsDelta, 1, 2147483647);
-    absent(r, ['originalLedgerId', 'correctionId', 'basis']);
-  } else if (r.kind === 'REVERSAL' || r.kind === 'CORRECTION_GRANT') {
-    if (r.kind === 'REVERSAL') integer(r.pointsDelta, -2147483647, -1);
-    else {
-      integer(r.pointsDelta, 1, 10);
-      pointId(r.correctionId);
-    }
-    if ('correctionId' in r) pointId(r.correctionId);
-    text(r.reason, 2000);
-    text(r.basis, 2000);
-    pointId(r.originalLedgerId);
-  } else invalid();
-  return r as unknown as PointLedger;
+  return {
+    volunteeringMinutes: integer(r.volunteeringMinutes, 0),
+    volunteeringCount: integer(r.volunteeringCount, 0),
+    volunteeringPoints: decimal(r.volunteeringPoints),
+    dutyMinutes: integer(r.dutyMinutes, 0),
+    dutyCount: integer(r.dutyCount, 0),
+    dutyPoints: decimal(r.dutyPoints),
+    totalPoints: decimal(r.totalPoints),
+  };
 }
 const mime = {
   VIDEO: ['video/mp4'],
@@ -338,8 +571,8 @@ function file(value: unknown, userId: string): PointFile {
   pointId(r.fileId);
   pointId(r.ownerUserId);
   time(r.createdAt);
-  if ('applicationId' in r) {
-    pointId(r.applicationId);
+  if ('proposalId' in r) {
+    pointId(r.proposalId);
     absent(r, ['unboundExpiresAt']);
   } else {
     if (r.ownerUserId !== userId) invalid();
@@ -355,7 +588,7 @@ export function newPointKey(): string {
   return `points_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}_${Math.random().toString(36).slice(2)}`;
 }
 async function read<T>(
-  suffix: string,
+  url: string,
   parse: (value: unknown, userId: string, personId: string) => T,
   query?: unknown,
   needsPerson = true,
@@ -363,13 +596,13 @@ async function read<T>(
   const session = pointSession();
   const binding = needsPerson ? await requireCurrentPerson() : null;
   session();
-  const response = await httpWithMeta.get(base + suffix, query, options);
+  const response = await httpWithMeta.get(url, query, options);
   if (response.statusCode !== 200) invalid();
   if (binding) await assertCurrentPerson(binding);
   return parse(response.data, session(), binding?.personId ?? '');
 }
 async function write<T>(
-  suffix: string,
+  url: string,
   body: unknown,
   key: string,
   status: number,
@@ -378,7 +611,7 @@ async function write<T>(
   const session = pointSession();
   const binding = await requireCurrentPerson();
   session();
-  const response = await httpWithMeta.post(base + suffix, body, {
+  const response = await httpWithMeta.post(url, body, {
     ...options,
     headers: { 'Idempotency-Key': pointKey(key) },
   });
@@ -386,36 +619,32 @@ async function write<T>(
   await assertCurrentPerson(binding);
   return parse(response.data, session(), binding.personId);
 }
-function pagination(query: PageQuery) {
-  return {
-    page: integer(query.page ?? 1, 1, 2147483647),
-    pageSize: integer(query.pageSize ?? 20, 1, 100),
-  };
+function rangeQuery(query: DateRangeQuery) {
+  const result: DateRangeQuery = {};
+  if (query.from !== undefined) result.from = serviceDate(query.from);
+  if (query.through !== undefined) result.through = serviceDate(query.through);
+  if (result.from && result.through && result.from > result.through)
+    throw new Error('起始日不能晚于截止日');
+  return result;
 }
-function page<T>(
-  value: unknown,
-  userId: string,
-  query: Required<PageQuery>,
-  parse: (value: unknown, userId: string) => T,
-): PointPage<T> {
+function cursorQuery(query: CursorQuery) {
+  const result: { cursor?: string; limit: number } = { limit: integer(query.limit ?? 20, 1, 100) };
+  if (query.cursor !== undefined) result.cursor = text(query.cursor, 1000);
+  return result;
+}
+function cursorPage<T>(value: unknown, limit: number, parse: (value: unknown) => T): CursorPage<T> {
   const r = object(value);
-  if (
-    r.page !== query.page ||
-    r.pageSize !== query.pageSize ||
-    !Array.isArray(r.items) ||
-    r.items.length > query.pageSize
-  )
+  if (!Array.isArray(r.items) || r.items.length > limit) invalid();
+  if (r.nextCursor !== null && (typeof r.nextCursor !== 'string' || !r.nextCursor.length))
     invalid();
-  integer(r.totalItems, 0);
   return {
-    items: (r.items as unknown[]).map((v) => parse(v, userId)),
-    ...query,
-    totalItems: r.totalItems as number,
+    items: (r.items as unknown[]).map(parse),
+    nextCursor: r.nextCursor,
   };
 }
 export const getMyPointsEligibility = () =>
   read(
-    '/eligibility',
+    base + '/eligibility',
     (value) => {
       const r = object(value);
       time(r.evaluatedAt);
@@ -436,16 +665,8 @@ export const getMyPointsEligibility = () =>
     undefined,
     false,
   );
-export function createPointApplication(input: ApplicationCreate, key: string) {
-  const body = applicationBody(input);
-  return write('/applications', body, key, 201, (v, _u, p) => {
-    const result = application(v, p);
-    if (result.acceptanceBasis.organizationId !== body.acceptingOrganizationId) invalid();
-    return result;
-  });
-}
 export const listMyPointAcceptingOrganizations = () =>
-  read('/accepting-organizations', (value) => {
+  read(base + '/accepting-organizations', (value) => {
     const r = object(value);
     time(r.evaluatedAt);
     if (!Array.isArray(r.items)) invalid();
@@ -460,90 +681,142 @@ export const listMyPointAcceptingOrganizations = () =>
     if (new Set(items.map((item) => item.organizationId)).size !== items.length) invalid();
     return { evaluatedAt: r.evaluatedAt as string, items };
   });
-export function pointCloseBody(value: { reason: string }) {
+export function proposalCloseBody(value: { reason: string }) {
   const r = object(value);
   only(r, ['reason']);
   return { reason: text(r.reason, 2000) };
 }
-export const closeMyPointApplication = (
-  applicationId: string,
-  body: { reason: string },
-  key: string,
-) =>
+export function createServiceProposal(input: ProposalCreate, key: string) {
+  const body = proposalBody(input);
+  return write(base + '/service-proposals', body, key, 201, (v, _u, p) => {
+    const result = proposal(v, p);
+    // The server echo must preserve the submitted intent; array order is meaningful.
+    if (JSON.stringify(result.submission) !== JSON.stringify(body)) invalid();
+    return result;
+  });
+}
+export const closeMyServiceProposal = (proposalId: string, body: { reason: string }, key: string) =>
   write(
-    `/applications/${encodeURIComponent(pointId(applicationId))}:close`,
-    pointCloseBody(body),
+    `${base}/service-proposals/${encodeURIComponent(pointId(proposalId))}:close`,
+    proposalCloseBody(body),
     key,
     200,
     (v, _u, p) => {
-      const result = application(v, p);
-      if (result.applicationId !== applicationId || result.status !== 'CLOSED') invalid();
+      const result = proposal(v, p);
+      if (result.proposalId !== proposalId || result.status !== 'CLOSED') invalid();
       return result;
     },
   );
-export const getMyPointApplication = (applicationId: string) =>
-  read(`/applications/${encodeURIComponent(pointId(applicationId))}`, (v, _u, p) => {
-    const result = application(v, p);
-    if (result.applicationId !== applicationId) invalid();
+export const getMyServiceProposal = (proposalId: string) =>
+  read(`${base}/service-proposals/${encodeURIComponent(pointId(proposalId))}`, (v, _u, p) => {
+    const result = proposal(v, p);
+    if (result.proposalId !== proposalId) invalid();
     return result;
   });
-export function listMyPointApplications(query: PageQuery & { status?: ApplicationStatus } = {}) {
-  only(object(query), ['page', 'pageSize', 'status']);
-  const p = pagination(query);
+export function listMyServiceProposals(query: CursorQuery & { status?: ProposalStatus } = {}) {
+  only(object(query), ['cursor', 'limit', 'status']);
+  const page = cursorQuery(query);
   if (
     query.status !== undefined &&
     !['PENDING', 'APPROVED', 'REJECTED', 'CLOSED'].includes(query.status)
   )
     invalid();
   return read(
-    '/applications',
+    base + '/service-proposals',
     (v, _u, personId) => {
-      const result = page(v, personId, p, application);
+      const result = cursorPage(v, page.limit, (item) => proposal(item, personId));
       if (query.status && result.items.some((i) => i.status !== query.status)) invalid();
       return result;
     },
-    { ...p, ...(query.status ? { status: query.status } : {}) },
+    { ...page, ...(query.status ? { status: query.status } : {}) },
   );
 }
-export const getMyPointSummary = () =>
-  read('/summary', (v, _u, personId) => {
-    const r = object(v);
-    if (pointId(r.personId) !== personId) invalid();
-    time(r.evaluatedAt);
-    const balance = integer(r.balance, 0),
-      granted = integer(r.totalGranted, 0),
-      reversed = integer(r.totalReversed, 0);
-    if (balance !== granted - reversed) invalid();
-    return r as unknown as PointSummary;
-  });
-export function listMyPointLedger(
-  query: PageQuery & { kind?: LedgerKind; applicationId?: string } = {},
-) {
-  only(object(query), ['page', 'pageSize', 'kind', 'applicationId']);
-  const p = pagination(query);
-  if (query.kind !== undefined && !['GRANT', 'REVERSAL', 'CORRECTION_GRANT'].includes(query.kind))
-    invalid();
-  const applicationId =
-    query.applicationId === undefined ? undefined : pointId(query.applicationId);
+export function getMyServicePointsSummary(query: DateRangeQuery = {}) {
+  only(object(query), ['from', 'through']);
+  const range = rangeQuery(query);
   return read(
-    '/ledger',
+    base + '/service-summary',
+    (v) => {
+      const r = object(v);
+      if (r.ruleVersion !== 'service-hours-r1') invalid();
+      time(r.evaluatedAt);
+      return {
+        ruleVersion: r.ruleVersion,
+        evaluatedAt: r.evaluatedAt,
+        excludedPartialPeriodCount: integer(r.excludedPartialPeriodCount, 0),
+        metrics: metrics(r.metrics),
+      } as ServiceMySummary;
+    },
+    range,
+  );
+}
+export function listMyServiceRecords(
+  query: CursorQuery & DateRangeQuery & { category?: ServiceCategory } = {},
+) {
+  only(object(query), ['cursor', 'limit', 'from', 'through', 'category']);
+  const page = cursorQuery(query),
+    range = rangeQuery(query);
+  if (query.category !== undefined && !['VOLUNTEERING', 'DUTY_SERVICE'].includes(query.category))
+    invalid();
+  return read(
+    base + '/service-records',
     (v, _u, personId) => {
-      const result = page(v, personId, p, ledger);
-      if (query.kind && result.items.some((i) => i.kind !== query.kind)) invalid();
-      if (applicationId && result.items.some((i) => i.applicationId !== applicationId)) invalid();
+      const result = cursorPage(v, page.limit, (item) => record(item, personId));
+      if (query.category && result.items.some((i) => i.category !== query.category)) invalid();
       return result;
     },
-    {
-      ...p,
-      ...(query.kind ? { kind: query.kind } : {}),
-      ...(applicationId ? { applicationId } : {}),
-    },
+    { ...page, ...range, ...(query.category ? { category: query.category } : {}) },
   );
 }
+export const getMyServiceRecordHistory = (recordId: string) =>
+  read(`${base}/service-records/${encodeURIComponent(pointId(recordId))}`, (v, _u, p) => {
+    const result = recordHistory(v, p);
+    if (result.record.recordId !== recordId) invalid();
+    return result;
+  });
+export function listMyServiceAssignments(query: CursorQuery = {}) {
+  only(object(query), ['cursor', 'limit']);
+  const page = cursorQuery(query);
+  return read(
+    assignmentBase,
+    (v, _u, personId) => cursorPage(v, page.limit, (item) => assignment(item, personId)),
+    page,
+  );
+}
+export const getMyServiceAssignment = (sessionId: string) =>
+  read(`${assignmentBase}/${encodeURIComponent(pointId(sessionId))}`, (v, _u, p) => {
+    const result = assignment(v, p);
+    if (result.session.sessionId !== sessionId) invalid();
+    return result;
+  });
+export const checkInMyService = (sessionId: string, key: string) =>
+  write(
+    `${assignmentBase}/${encodeURIComponent(pointId(sessionId))}:check-in`,
+    undefined,
+    key,
+    200,
+    (v, _u, p) => {
+      const result = assignment(v, p);
+      if (result.session.sessionId !== sessionId || !result.participation.checkInAt) invalid();
+      return result;
+    },
+  );
+export const checkOutMyService = (sessionId: string, key: string) =>
+  write(
+    `${assignmentBase}/${encodeURIComponent(pointId(sessionId))}:check-out`,
+    undefined,
+    key,
+    200,
+    (v, _u, p) => {
+      const result = assignment(v, p);
+      if (result.session.sessionId !== sessionId || !result.participation.checkOutAt) invalid();
+      return result;
+    },
+  );
 export function createPointFileUploadCredentials(files: FileDeclaration[], key: string) {
   if (!Array.isArray(files) || files.length < 1 || files.length > 9) invalid();
   const body = { files: files.map(fileDeclaration) };
-  return write('/file-upload-credentials', body, key, 200, (value) => {
+  return write(base + '/file-upload-credentials', body, key, 200, (value) => {
     const r = object(value);
     pointId(r.uploadId);
     time(r.uploadExpiresAt);
@@ -568,7 +841,7 @@ export function createPointFileUploadCredentials(files: FileDeclaration[], key: 
 }
 export const registerPointFile = (uploadId: string, fileIndex: number, key: string) =>
   write(
-    '/files',
+    base + '/files',
     {
       uploadId: pointId(uploadId),
       fileIndex: integer(fileIndex, 0, 8),
@@ -578,13 +851,13 @@ export const registerPointFile = (uploadId: string, fileIndex: number, key: stri
     file,
   );
 export const getMyPointFile = (fileId: string) =>
-  read(`/files/${encodeURIComponent(pointId(fileId))}`, (v, u) => {
+  read(`${base}/files/${encodeURIComponent(pointId(fileId))}`, (v, u) => {
     const result = file(v, u);
     if (result.fileId !== fileId) invalid();
     return result;
   });
 export const getMyPointFileAccess = (fileId: string) =>
-  read(`/files/${encodeURIComponent(pointId(fileId))}/access`, (value) => {
+  read(`${base}/files/${encodeURIComponent(pointId(fileId))}/access`, (value) => {
     const r = object(value);
     time(r.expiresAt);
     if (typeof r.url !== 'string' || !/^https:\/\/[^/\s?#@]+(?:[/?#]|$)/i.test(r.url)) invalid();
@@ -598,20 +871,21 @@ export function pointsErrorMessage(error: unknown): string {
   if (isHttpError(error)) {
     const messages: Record<string, string> = {
       '/problems/points-ineligible':
-        '当前账号、有效业务阶段或合法受理组织不满足申报条件，请刷新资格',
-      '/problems/points-acceptance-unavailable':
-        '原受理组织或成员周期已失效，不能继续审批；可由本人结束旧申请后重新申报，历史保留',
-      '/problems/points-application-finalized': '申请已处理，请刷新查询当前状态',
+        '当前账号、有效业务阶段或合法受理组织不满足提议条件，请刷新资格',
       '/problems/points-file-unavailable': '证明材料不可用，请检查材料权限或重新上传',
       '/problems/points-operation-in-progress': '本次操作仍在处理中，请稍后查询或使用原操作重试',
       '/problems/points-idempotency-conflict': '本次操作内容冲突，请保留原操作并核查',
       '/problems/points-upload-expired': '上传凭证已过期，新上传需要新的操作',
-      '/problems/points-dependency-unavailable': '积分依赖服务暂不可用，请稍后查询',
-      '/problems/points-overflow': '积分数值超限，暂时无法查询',
+      '/problems/points-dependency-unavailable': '服务时长依赖服务暂不可用，请稍后查询',
+      '/problems/service-state-conflict': '当前状态不允许该操作，请刷新查询最新事实',
+      '/problems/service-stale-version': '记录版本已更新，请核对最新时长事实后重新操作',
+      '/problems/service-duplicate-record': '检测到相同服务事实，请先核对已有记录',
+      '/problems/service-idempotency-conflict': '本次操作内容冲突，请保留原操作并核查',
+      '/problems/service-operation-in-progress': '本次操作仍在处理中，请稍后查询或使用原操作重试',
     };
     if (messages[error.problemType ?? '']) return messages[error.problemType ?? ''];
-    if (error.statusCode === 404) return '申请或材料不存在、不可访问或已过期';
-    if (error.statusCode === 403) return '没有访问申请或证明材料的权限';
+    if (error.statusCode === 404) return '记录、提议或材料不存在、不可访问或已过期';
+    if (error.statusCode === 403) return '没有访问该记录、提议或证明材料的权限';
     return error.userMessage;
   }
   return '操作结果未确认，请保留本次操作后重新查询';

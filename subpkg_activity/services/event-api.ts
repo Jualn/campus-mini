@@ -5,6 +5,7 @@ import type {
   ActivityCursorPageDTO,
   ActivityDetailDTO,
   ActivityRegistrationDTO,
+  ActivityRegistrationEligibilityDTO,
   PublicEventCursorPageDTO,
   PublicEventDetailDTO,
   SubscriptionState,
@@ -34,6 +35,12 @@ export const eventApi = {
       http.get<ActivityCursorPageDTO>('/v1/activities', query, { auth: 'required' }),
     detail: (id: string) =>
       http.get<ActivityDetailDTO>(activityBase(id), undefined, { auth: 'required' }),
+    registrationEligibility: (id: string) =>
+      httpWithMeta.get<ActivityRegistrationEligibilityDTO>(
+        `${activityBase(id)}/registration-eligibility`,
+        undefined,
+        { auth: 'required', sensitive: true },
+      ),
     subscription: (id: string) =>
       http.get<SubscriptionState>(`${activityBase(id)}/subscription`, undefined, {
         auth: 'required',

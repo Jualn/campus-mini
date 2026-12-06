@@ -88,6 +88,7 @@ export async function loadRegistration(id: string, historyOnly = false) {
           : service.readRegistrationForm(id),
       ),
       settle(service.readMyRegistration(id)),
+      settle(historyOnly ? Promise.resolve(null) : service.readRegistrationEligibility(id)),
     ]),
   );
 }

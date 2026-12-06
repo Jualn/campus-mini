@@ -321,6 +321,94 @@
   color: var(--color-text-tertiary);
 }
 
+.balance-sheet__stat-meta {
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  line-height: 1.5;
+  color: var(--color-text-tertiary);
+}
+
+.balance-sheet__partial {
+  margin-top: 20rpx;
+}
+
+.overview-action--wide {
+  grid-column: 1 / -1;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 18rpx;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 108rpx;
+  min-height: 72rpx;
+  padding: 8rpx 22rpx;
+  border: 1rpx solid var(--color-border);
+  border-radius: 12rpx;
+  font-size: var(--font-sm);
+  font-weight: var(--weight-medium);
+  line-height: 1.2;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-card);
+  transition:
+    color var(--transition-fast),
+    background-color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.filter-chip--active {
+  color: var(--color-brand-red-deep);
+  border-color: rgba(196, 59, 74, 0.36);
+  font-weight: var(--weight-semibold);
+  background: var(--color-brand-red-light);
+}
+
+.filter-chip--hover {
+  opacity: 0.8;
+  transform: scale(0.97);
+}
+
+.record-row {
+  display: block;
+  width: calc(100% + 52rpx);
+  margin: 0 -26rpx;
+  padding: 26rpx;
+  border-radius: 0;
+  white-space: normal;
+  text-align: left;
+  background: transparent;
+  transition: background-color var(--transition-fast);
+}
+
+.record-row--hover {
+  background: #fbf8f8;
+}
+
+.record-row__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14rpx;
+  margin-top: 16rpx;
+  font-size: var(--font-xs);
+  color: var(--color-text-secondary);
+}
+
+.record-row__category {
+  font-weight: var(--weight-medium);
+}
+
+.record-row__occurrence {
+  color: var(--color-text-tertiary);
+}
+
 @media (max-width: 340px) {
   .overview-actions {
     grid-template-columns: 1fr;
@@ -332,5 +420,12 @@
 
   .balance-sheet {
     padding-right: 26rpx;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter-chip,
+  .record-row {
+    transition: none;
   }
 }

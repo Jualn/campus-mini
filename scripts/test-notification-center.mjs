@@ -1138,11 +1138,11 @@ assert.equal(historicalCard.isRead, true);
 await protocol.batchRead([historicalFallback.id]);
 assert.equal(protocolReadRequests.at(-1)[0], historicalFallback.id);
 
-// Points r6 correction remains a SYSTEM text snapshot with ordinary read behavior.
-const correctedPoint = item('point-corrected', {
+// Service-hours proposal results remain a SYSTEM text snapshot with ordinary read behavior.
+const correctedPoint = item('proposal-rejected', {
   category: 'SYSTEM',
-  type: 'POINT_GRANT_CORRECTED',
-  presentation: { title: '积分核发已更正', body: '原核发7分，现核发3分。' },
+  type: 'SERVICE_PROPOSAL_REJECTED',
+  presentation: { title: '时长提议未通过', body: '你提交的时长提议未通过审核，可进入提议记录查看处理说明。' },
 });
 const correctedCard = model.toNotificationCard(correctedPoint);
 assert.equal(correctedCard.tone, 'system');

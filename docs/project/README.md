@@ -20,12 +20,12 @@ SDK 对网络失败可能进行有限 PUT 重试，每次仍带禁止覆盖头�
 
 ## 人员、账号与本人业务
 
-人员业务使用 unified r4 / Person r5 breaking 输入；积分消费者按 [Points r6 交接](points.md)调整，既有跨域 r5 输入锁不自动重锁；先看独立人员说明，再读领域文档。旧 User 主体、taskId 寻址和 r2/r3 验证不能作为当前实现基线。
+人员业务使用 unified r4 / Person r5 breaking 输入；服务时长与积分消费者按 [service-hours-r1 切换](points.md)（Contracts `ee90d3b`）调整，原整数积分 r6 交接成为历史，既有跨域 r5 输入锁不自动重锁；先看独立人员说明，再读领域文档。旧 User 主体、taskId 寻址和 r2/r3 验证不能作为当前实现基线。
 
 | 任务 | 说明 |
 |---|---|
 | 当前 Person 绑定、跨域主体和固定输入 | [独立人员与绑定](independent-person-r5.md) |
-| 只读人员积分、申报/结束门禁与私有上传恢复 | [本人积分](points.md) |
+| 本人服务时长/分类积分、提议/结束门禁、场次签到签退与私有上传恢复 | [服务时长与本人积分](points.md) |
 | 名单领取、当前党建身份、导师认证展示 | [党建身份与导师认证](people-qualification.md) |
 | PERSON/ACCOUNT 学习分配、成果和私有文件 | [LearningTask](learning-task.md) |
 | 本人成长历史、组织内分享与专属图片/视频 | [成长档案](growth-record.md) |

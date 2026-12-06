@@ -3,21 +3,26 @@ import definePage from '../../../utils/definePage';
 import { watchPersonBinding } from '../../../services/person-binding';
 import { wxDownloadFile, wxPreviewImage, wxShowModal } from '../../../utils/wx-promise';
 import {
-  getMyPointApplication,
+  getMyServiceProposal,
+  getMyServiceAssignment,
+  getMyServiceRecordHistory,
   getMyPointFile,
   getMyPointFileAccess,
   pointId,
   pointsErrorMessage,
-  type PointApplication,
+  type ServiceProposal,
   type PointFile,
 } from '../../services/points';
 import {
-  pointApplicationView,
+  serviceProposalView,
+  serviceProposalKindLabel,
+  serviceCategoryLabel,
+  serviceOccurrenceText,
   pointMaterialView,
   pointStatusTone,
   pointTimeText,
 } from '../../services/points-state';
-import { pointCloseOperation } from '../../services/points-operation';
+import { serviceProposalCloseOperation } from '../../services/points-operation';
 
 interface Material {
   fileType?: 'pdf' | 'doc' | 'docx';
@@ -29,33 +34,40 @@ interface Material {
   available: boolean;
   error: string;
 }
-type DetailView = PointApplication & {
-  createdAtText: string;
-  reviewedAtText: string;
-  closedAtText: string;
+type DetailView = ServiceProposal & {
+  submittedAtText: string;
+  decidedAtText: string;
+  kindLabel: string;
+  categoryLabel: string;
+  targetKindLabel: string;
 };
 
-function detailView(detail: PointApplication): DetailView {
+function detailView(detail: ServiceProposal): DetailView {
   return {
     ...detail,
-    createdAtText: pointTimeText(detail.createdAt),
-    reviewedAtText: pointTimeText(detail.reviewedAt),
-    closedAtText: pointTimeText(detail.closedAt),
+    submittedAtText: pointTimeText(detail.submittedAt),
+    decidedAtText: pointTimeText(detail.resolution?.decidedAt),
+    kindLabel: serviceProposalKindLabel(detail.submission.kind),
+    categoryLabel: serviceCategoryLabel(detail.submission.category),
+    targetKindLabel:
+      detail.submission.target.kind === 'SESSION'
+        ? '关联场次'
+        : detail.submission.target.kind === 'RECORD'
+          ? '关联时长记录'
+          : '线下事项',
   };
 }
 
-function statusPresentation(detail: PointApplication) {
+function statusPresentation(detail: ServiceProposal) {
   return {
     statusHint:
       detail.status === 'PENDING'
-        ? '申请已提交，当前尚未计入积分'
+        ? '提议已提交，审核通过前不计入服务时长'
         : detail.status === 'APPROVED'
-          ? detail.accounting.status === 'REVOKED'
-            ? '原审核已通过，当前有效核发已撤销'
-            : '审核已通过，可查看积分入账与后续变动'
+          ? '审核已通过，核定分钟以服务端认定为准，可查看认定历史'
           : detail.status === 'REJECTED'
-            ? '本次申请未通过审核，可查看审核说明'
-            : '你已结束本次申请，历史与材料仍保留',
+            ? '本次提议未通过审核，可查看处理说明'
+            : '你已结束本次提议，历史与材料仍保留',
     statusMark:
       detail.status === 'PENDING'
         ? '…'
@@ -82,7 +94,7 @@ definePage({
   _visible: false,
   _previewing: false,
   _temporary: '',
-  _closeOperation: null as ReturnType<typeof pointCloseOperation> | null,
+  _closeOperation: null as ReturnType<typeof serviceProposalCloseOperation> | null,
   _closing: false,
   _off: null as (() => void) | null,
   data: {
@@ -93,6 +105,8 @@ definePage({
     statusTone: 'warning',
     statusHint: '',
     statusMark: '…',
+    targetTitle: '',
+    targetMeta: '',
     materials: [] as Material[],
     materialsLoading: false,
     opening: false,
@@ -104,13 +118,13 @@ definePage({
     closing: false,
     closeUnknown: false,
     closeFeedback: '',
-    ledgerUrl: '',
+    recordUrl: '',
   },
   onLoad(query: Record<string, string | undefined>) {
     try {
-      this._id = pointId(query.applicationId);
+      this._id = pointId(query.proposalId);
     } catch {
-      this.setData({ loading: false, error: '申请标识无效，请从我的申请重新进入' });
+      this.setData({ loading: false, error: '提议标识无效，请从提议记录重新进入' });
     }
     this._off = watchPersonBinding(() => {
       ++this._generation;
@@ -120,6 +134,8 @@ definePage({
       this._previewing = false;
       this.setData({
         detail: null,
+        targetTitle: '',
+        targetMeta: '',
         materials: [],
         opening: false,
         openingId: '',
@@ -131,6 +147,7 @@ definePage({
         closing: false,
         closeUnknown: false,
         closeFeedback: '',
+        recordUrl: '',
       });
       if (this._visible) void this.refresh();
     });
@@ -147,7 +164,15 @@ definePage({
     if (this._previewing) return; // Native viewer temporarily hides the Page; clean its file on return.
     ++this._generation;
     this.clearTemporary();
-    this.setData({ detail: null, materials: [], opening: false, openingId: '', loading: false });
+    this.setData({
+      detail: null,
+      targetTitle: '',
+      targetMeta: '',
+      materials: [],
+      opening: false,
+      openingId: '',
+      loading: false,
+    });
   },
   onUnload() {
     this._visible = false;
@@ -183,17 +208,22 @@ definePage({
       opening: false,
       openingId: '',
       materialsLoading: false,
+      targetTitle: '',
+      targetMeta: '',
+      recordUrl: '',
     });
     try {
-      const detail = await getMyPointApplication(this._id);
+      const detail = await getMyServiceProposal(this._id);
       if (!this.current(generation)) return;
       this.setData({
         detail: detailView(detail),
-        statusLabel: pointApplicationView(detail).statusLabel,
+        statusLabel: serviceProposalView(detail).statusLabel,
         statusTone: pointStatusTone(detail.status),
         ...statusPresentation(detail),
-        canClose: pointApplicationView(detail).canClose,
-        ledgerUrl: `/subpkg_user/pages/person-points/index?applicationId=${encodeURIComponent(detail.applicationId)}`,
+        canClose: serviceProposalView(detail).canClose,
+        recordUrl: detail.resolution?.recordId
+          ? `/subpkg_user/pages/person-points/index?recordId=${encodeURIComponent(detail.resolution.recordId)}`
+          : '',
         loading: false,
         materialsLoading: true,
       });
@@ -203,16 +233,42 @@ definePage({
             closeUnknown: false,
             closeFeedback:
               detail.status === 'CLOSED'
-                ? '服务端状态：申请已结束'
-                : '申请已由管理员审核，未结束申请；以当前审核结果为准',
+                ? '服务端状态：提议已结束'
+                : '提议已由管理员审核，未结束提议；以当前审核结果为准',
           });
         this._closeOperation = null;
       }
+      // Best-effort target facts; a failed read never hides the proposal or its resolution.
+      const target = detail.submission.target;
+      if (target.kind === 'OFFLINE') {
+        this.setData({ targetTitle: target.title, targetMeta: target.date });
+      } else {
+        try {
+          const resolved =
+            target.kind === 'SESSION'
+              ? await getMyServiceAssignment(target.sessionId).then((assignment) => ({
+                  title: `${assignment.item.title} · ${assignment.session.title}`,
+                  meta: serviceOccurrenceText(assignment.session.occurrence),
+                }))
+              : await getMyServiceRecordHistory(target.recordId).then((history) => ({
+                  title: history.record.itemTitle,
+                  meta: `${serviceOccurrenceText(history.record.occurrence)} · 当前版本 ${history.record.version}`,
+                }));
+          if (this.current(generation))
+            this.setData({ targetTitle: resolved.title, targetMeta: resolved.meta });
+        } catch {
+          if (this.current(generation))
+            this.setData({
+              targetTitle: '',
+              targetMeta: '关联目标暂不可读取，以服务端记录为准',
+            });
+        }
+      }
       const materials = await Promise.all(
-        detail.fileIds.map(async (fileId, index): Promise<Material> => {
+        (detail.submission.fileIds ?? []).map(async (fileId, index): Promise<Material> => {
           try {
             const file = await getMyPointFile(fileId);
-            if (file.applicationId !== detail.applicationId) throw new Error('材料关联不可确认');
+            if (file.proposalId !== detail.proposalId) throw new Error('材料关联不可确认');
             return {
               fileId,
               name: file.fileName,
@@ -261,7 +317,7 @@ definePage({
         closeReasonLength: Array.from(e.detail.value).length,
       });
   },
-  async closeApplication() {
+  async closeProposal() {
     if (
       this._closing ||
       this.data.loading ||
@@ -284,7 +340,7 @@ definePage({
     try {
       if (!operation) {
         const decision = await wxShowModal({
-          title: '结束本次申请？',
+          title: '结束本次提议？',
           content:
             '结束后不能继续审核或重新打开，历史与材料会保留。若管理员先完成审核，将以审核结果为准。',
           confirmText: '确认结束',
@@ -292,22 +348,24 @@ definePage({
           confirmColor: '#C43B4A',
         });
         if (!decision.confirm || !this.current(generation)) return;
-        operation = pointCloseOperation(this._id, { reason: this.data.closeReason.trim() });
+        operation = serviceProposalCloseOperation(this._id, {
+          reason: this.data.closeReason.trim(),
+        });
         this._closeOperation = operation;
       }
       const detail = await operation.submit();
       if (this._closeOperation !== operation || !this.current(generation)) return;
       this.setData({
         detail: detailView(detail),
-        statusLabel: pointApplicationView(detail).statusLabel,
+        statusLabel: serviceProposalView(detail).statusLabel,
         statusTone: pointStatusTone(detail.status),
         ...statusPresentation(detail),
-        canClose: pointApplicationView(detail).canClose,
+        canClose: serviceProposalView(detail).canClose,
         closeUnknown: false,
         closeFeedback:
           detail.status === 'CLOSED'
-            ? '服务端状态：申请已结束'
-            : '申请已由管理员审核，未结束申请；以当前审核结果为准',
+            ? '服务端状态：提议已结束'
+            : '提议已由管理员审核，未结束提议；以当前审核结果为准',
       });
       this._closeOperation = null;
     } catch (error) {

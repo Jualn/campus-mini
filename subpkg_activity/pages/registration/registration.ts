@@ -91,6 +91,7 @@ definePage({
     unknown: false,
     conflict: false,
     registrationInvalidated: false,
+    ineligibleReason: '',
     info: null as RegistrationForm | null,
     mine: null as MyRegistration | null,
     fields: [] as RegistrationField[],
@@ -121,6 +122,7 @@ definePage({
       this.setData({
         mine: null,
         registrationInvalidated: false,
+        ineligibleReason: '',
         info: null,
         answers: {},
         fields: [],
@@ -166,7 +168,7 @@ definePage({
       return;
     }
     try {
-      const [formResult, mineResult] = await action.loadRegistration(
+      const [formResult, mineResult, eligibilityResult] = await action.loadRegistration(
         this.data.activityId,
         this.data.historyOnly,
       );
@@ -174,6 +176,16 @@ definePage({
       const info = formResult.status === 'fulfilled' ? formResult.value : null;
       if (mineResult.status === 'rejected') throw new Error('本人报名记录未能确认，请重试');
       const mine = mineResult.value;
+      // A failed pre-check never asserts DENIED; submission re-verifies against the server.
+      const eligibility = eligibilityResult.status === 'fulfilled' ? eligibilityResult.value : null;
+      // Existing SUBMITTED records keep their own modification rules; RESTRICTED re-check
+      // applies to first submission and self-cancelled restoration.
+      const ineligibleReason =
+        eligibility?.status === 'DENIED' && mine?.status !== 'SUBMITTED'
+          ? eligibility.reason === 'PERSON_BINDING_REQUIRED'
+            ? '请先关联有效人员档案后再报名。'
+            : '当前不在该活动的报名范围内，如有疑问请联系活动组织方。'
+          : '';
       const registrationInvalidated =
         this.data.registrationInvalidated ||
         (mine?.status === 'CANCELLED' && mine.cancellationOrigin === 'ADMIN');
@@ -189,6 +201,7 @@ definePage({
         info,
         mine,
         registrationInvalidated,
+        ineligibleReason,
         answers,
         isDirty: !answersEqual(fields, answers, baselineAnswers),
         unknown: false,
@@ -202,6 +215,7 @@ definePage({
         answerDisplays: answerDisplays(fields, mine?.answers ?? {}),
         canSubmit:
           !registrationInvalidated &&
+          !ineligibleReason &&
           Boolean(info) &&
           (mine?.status === 'SUBMITTED' ? mine.canModify : info?.availability === 'OPEN'),
         statusLabel: mine
@@ -317,9 +331,14 @@ definePage({
     );
     try {
       if (!this.data.info) return;
-      if (this.data.mine?.status !== 'SUBMITTED') prepareAnswers(this.data.info.fields, this.data.answers);
-      if (this.data.mine?.status !== 'SUBMITTED' && this._businessSubscription &&
-          !await this._businessSubscription.request('ACTIVITY_REGISTER', this.data.activityId)) return;
+      if (this.data.mine?.status !== 'SUBMITTED')
+        prepareAnswers(this.data.info.fields, this.data.answers);
+      if (
+        this.data.mine?.status !== 'SUBMITTED' &&
+        this._businessSubscription &&
+        !(await this._businessSubscription.request('ACTIVITY_REGISTER', this.data.activityId))
+      )
+        return;
       await action.submitRegistration(
         this.data.activityId,
         this.data.info,
@@ -347,6 +366,15 @@ definePage({
           const fieldErrors = validationError.fieldErrors ?? {};
           this.setData({ validationSummary: e.message, fieldErrors });
           this.scrollToFirstInvalidField(fieldErrors);
+        }
+      } else if (isHttpError(e) && e.problemType?.endsWith('/activity-registration-ineligible')) {
+        if (this.isAlive()) {
+          // Definitive admission rejection keeps the draft; re-query is explicit, never an automatic replay.
+          this.setData({
+            canSubmit: false,
+            ineligibleReason: '当前不符合该活动的报名资格，请核对人员关联与活动范围。',
+            message: '',
+          });
         }
       } else if (isHttpError(e) && e.problemType?.endsWith('/registration-invalidated')) {
         if (this.isAlive()) {

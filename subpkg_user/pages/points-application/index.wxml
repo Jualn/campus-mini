@@ -1,9 +1,9 @@
-<page-navigation title="申请详情" surface="page" />
+<page-navigation title="提议详情" surface="page" />
 <view class="points-page">
   <load-state
     wx:if="{{loading}}"
     mode="loading"
-    title="正在读取申请详情"
+    title="正在读取提议详情"
     description="正在同步最新审核状态与材料权限"
     fill-viewport
     viewport-offset="180"
@@ -11,7 +11,7 @@
   <load-state
     wx:elif="{{error && !detail}}"
     mode="error"
-    title="暂时无法读取申请"
+    title="暂时无法读取提议"
     description="{{error}}"
     action-text="重新查询"
     bind:action="refresh"
@@ -25,15 +25,15 @@
         <text class="status-sheet__label">当前审核状态</text>
         <text class="points-status points-status--{{statusTone}}">{{statusLabel}}</text>
       </view>
-      <text class="status-sheet__title">{{detail.title}}</text>
+      <text class="status-sheet__title">{{detail.kindLabel}}</text>
       <text class="status-sheet__hint">{{statusHint}}</text>
 
-      <view class="review-track" aria-label="申请进度">
+      <view class="review-track" aria-label="提议进度">
         <view class="review-track__step">
           <text class="review-track__mark review-track__mark--done" aria-hidden="true">✓</text>
           <view class="review-track__copy">
             <text class="review-track__label">已提交</text>
-            <text class="review-track__time">{{detail.createdAtText}}</text>
+            <text class="review-track__time">{{detail.submittedAtText}}</text>
           </view>
         </view>
         <view class="review-track__line" aria-hidden="true" />
@@ -41,7 +41,7 @@
           <text class="review-track__mark review-track__mark--{{statusTone}}" aria-hidden="true">{{statusMark}}</text>
           <view class="review-track__copy">
             <text class="review-track__label">{{statusLabel}}</text>
-            <text class="review-track__time">{{detail.status === 'PENDING' ? '等待组织审核' : detail.reviewedAtText || detail.closedAtText}}</text>
+            <text class="review-track__time">{{detail.status === 'PENDING' ? '等待组织审核' : detail.decidedAtText}}</text>
           </view>
         </view>
       </view>
@@ -52,82 +52,80 @@
     <view class="points-section">
       <view class="points-section__heading">
         <view class="points-section__heading-copy">
-          <text class="points-section__title">申请信息</text>
-          <text class="points-section__description">提交时的内容与受理关系</text>
+          <text class="points-section__title">提议信息</text>
+          <text class="points-section__description">提交时的内容与目标事实</text>
         </view>
       </view>
       <view class="points-surface detail-sheet">
         <view class="detail-meta">
           <view class="detail-meta__row">
             <text class="detail-meta__label">申请人</text>
-            <text class="detail-meta__value">{{detail.personName}}</text>
+            <text class="detail-meta__value">{{detail.personDisplayName}}</text>
           </view>
           <view class="detail-meta__row">
-            <text class="detail-meta__label">原受理组织</text>
-            <text class="detail-meta__value">{{detail.acceptingOrganizationName}}</text>
+            <text class="detail-meta__label">计分项目</text>
+            <text class="detail-meta__value">{{detail.categoryLabel}}</text>
+          </view>
+          <view class="detail-meta__row">
+            <text class="detail-meta__label">{{detail.targetKindLabel}}</text>
+            <text class="detail-meta__value">{{targetTitle || '以服务端记录为准'}}</text>
+          </view>
+          <view wx:if="{{targetMeta}}" class="detail-meta__row">
+            <text class="detail-meta__label">发生时间</text>
+            <text class="detail-meta__value">{{targetMeta}}</text>
+          </view>
+          <view class="detail-meta__row">
+            <text class="detail-meta__label">申报时长</text>
+            <text class="detail-meta__value">{{detail.submission.claimedMinutes}} 分钟</text>
           </view>
           <view class="detail-meta__row">
             <text class="detail-meta__label">提交时间</text>
-            <text class="detail-meta__value">{{detail.createdAtText}}</text>
+            <text class="detail-meta__value">{{detail.submittedAtText}}</text>
           </view>
         </view>
 
         <view class="description-block">
-          <text class="description-block__label">申请说明</text>
-          <text class="description-block__content points-text" selectable>{{detail.description}}</text>
+          <text class="description-block__label">提议说明</text>
+          <text class="description-block__content points-text" selectable>{{detail.submission.description}}</text>
         </view>
         <view class="application-id">
-          <text class="application-id__label">申请编号</text>
-          <text class="application-id__value" selectable>{{detail.applicationId}}</text>
+          <text class="application-id__label">提议编号</text>
+          <text class="application-id__value" selectable>{{detail.proposalId}}</text>
         </view>
       </view>
     </view>
 
-    <view wx:if="{{detail.reviewedAt}}" class="points-section">
+    <view wx:if="{{detail.resolution}}" class="points-section">
       <view class="points-section__heading">
         <view class="points-section__heading-copy">
-          <text class="points-section__title">审核结果</text>
-          <text class="points-section__description">原审核历史与当前有效核发分开呈现</text>
+          <text class="points-section__title">{{detail.status === 'APPROVED' ? '审核结果' : '处理结果'}}</text>
+          <text class="points-section__description">核定分钟以服务端认定为准，历史保留</text>
         </view>
       </view>
       <view class="points-surface detail-sheet">
         <view wx:if="{{detail.status === 'APPROVED'}}" class="awarded-panel">
           <view class="awarded-panel__item">
-            <text class="awarded-panel__label">原审核积分</text>
-            <view class="awarded-panel__value">+{{detail.awardedPoints}} <text>分</text></view>
+            <text class="awarded-panel__label">申报时长</text>
+            <view class="awarded-panel__value">{{detail.submission.claimedMinutes}} <text>分钟</text></view>
           </view>
           <view class="awarded-panel__divider" />
           <view class="awarded-panel__item">
-            <text class="awarded-panel__label">当前有效核发</text>
-            <view class="awarded-panel__value">{{detail.accounting.effectivePoints}} <text>分</text></view>
+            <text class="awarded-panel__label">核定时长</text>
+            <view class="awarded-panel__value">{{detail.resolution.recognizedMinutes}} <text>分钟</text></view>
           </view>
         </view>
-        <view wx:if="{{detail.status === 'APPROVED' && detail.accounting.status === 'REVOKED'}}" class="revoked-note">当前有效核发已撤销，完整变动原因请查看本申请账务流水。</view>
-        <view wx:if="{{detail.reviewNote}}" class="review-note">
-          <text class="review-note__label">审核说明</text>
-          <text class="review-note__text points-text" selectable>{{detail.reviewNote}}</text>
+        <view class="review-note">
+          <text class="review-note__label">{{detail.status === 'CLOSED' ? '结束理由' : '处理说明'}}</text>
+          <text class="review-note__text points-text" selectable>{{detail.resolution.reason}}</text>
         </view>
-        <text class="review-time">审核时间：{{detail.reviewedAtText}}</text>
-        <navigator wx:if="{{detail.status === 'APPROVED'}}" class="ledger-link" url="{{ledgerUrl}}" hover-class="ledger-link--hover">
+        <text class="review-time">处理时间：{{detail.decidedAtText}}</text>
+        <navigator wx:if="{{recordUrl}}" class="ledger-link" url="{{recordUrl}}" hover-class="ledger-link--hover">
           <view class="ledger-link__copy">
-            <text class="ledger-link__title">查看本申请账务流水</text>
-            <text class="ledger-link__description">核发、纠错与每次冲正记录</text>
+            <text class="ledger-link__title">查看时长认定历史</text>
+            <text class="ledger-link__description">首次认定、更正与撤销记录</text>
           </view>
           <ui-icon name="chevron-right" size="sm" />
         </navigator>
-      </view>
-    </view>
-
-    <view wx:if="{{detail.status === 'CLOSED'}}" class="points-section">
-      <view class="points-section__heading">
-        <view class="points-section__heading-copy">
-          <text class="points-section__title">结束记录</text>
-        </view>
-      </view>
-      <view class="points-surface detail-sheet">
-        <text class="closed-record__label">结束理由</text>
-        <text class="closed-record__reason points-text" selectable>{{detail.closureReason}}</text>
-        <text class="closed-record__time">{{detail.closedAtText}}</text>
       </view>
     </view>
 
@@ -160,6 +158,7 @@
             >{{openingId === item.fileId ? '' : '查看'}}</button>
           </view>
         </view>
+        <view wx:if="{{!materialsLoading && !materials.length}}" class="materials-empty">本次提议未附证明材料。</view>
         <view class="materials-privacy">
           <text class="materials-privacy__mark" aria-hidden="true">i</text>
           <text>材料仅供本人与审核流程使用。返回后清理临时下载，请勿转发或保存他人隐私。</text>
@@ -175,12 +174,12 @@
     <view wx:if="{{canClose}}" class="points-section close-section">
       <view class="points-section__heading">
         <view class="points-section__heading-copy">
-          <text class="points-section__title">结束本次申请</text>
-          <text class="points-section__description">仅待审核申请可由本人结束</text>
+          <text class="points-section__title">结束本次提议</text>
+          <text class="points-section__description">仅待审核提议可由本人结束</text>
         </view>
       </view>
       <view class="points-surface close-sheet">
-        <text class="close-sheet__description">结束后旧申请不转交、不重开，历史及材料保留。若管理员先完成审核，以服务端审核结果为准。</text>
+        <text class="close-sheet__description">结束后旧提议不转交、不重开，历史及材料保留。若管理员先完成审核，以服务端审核结果为准。</text>
         <view class="close-sheet__label-row">
           <text class="close-sheet__label">结束理由 <text class="required-star">*</text></text>
           <text class="close-sheet__limit">{{closeReasonLength}}/2000</text>
@@ -190,14 +189,14 @@
           value="{{closeReason}}"
           maxlength="2000"
           auto-height
-          placeholder="请说明结束本次申请的原因"
+          placeholder="请说明结束本次提议的原因"
           placeholder-class="form-control__placeholder"
           disabled="{{closing || closeUnknown}}"
           aria-label="结束理由，必填"
           bindinput="inputCloseReason"
         />
-        <button class="points-button points-button--danger close-sheet__button" loading="{{closing}}" disabled="{{closing || loading || opening}}" bindtap="closeApplication" hover-class="points-button--hover">
-          {{closeUnknown ? '查询并恢复原结束操作' : closing ? '正在确认申请状态…' : '确认结束申请'}}
+        <button class="points-button points-button--danger close-sheet__button" loading="{{closing}}" disabled="{{closing || loading || opening}}" bindtap="closeProposal" hover-class="points-button--hover">
+          {{closeUnknown ? '查询并恢复原结束操作' : closing ? '正在确认提议状态…' : '确认结束提议'}}
         </button>
       </view>
     </view>
@@ -210,16 +209,16 @@
     <navigator wx:if="{{detail.status === 'REJECTED' || detail.status === 'CLOSED'}}" class="reapply-link" url="/subpkg_user/pages/points-apply/index" hover-class="reapply-link--hover">
       <view class="reapply-link__mark" aria-hidden="true">＋</view>
       <view class="reapply-link__body">
-        <text class="reapply-link__title">新建一份积分申请</text>
-        <text class="reapply-link__description">需重新核实资格并提交证明材料</text>
+        <text class="reapply-link__title">新建一份时长提议</text>
+        <text class="reapply-link__description">需重新核实资格、选择目标并提交材料</text>
       </view>
       <ui-icon name="chevron-right" size="sm" />
     </navigator>
 
     <view class="detail-utilities">
-      <navigator class="points-button points-button--plain points-button--compact" hover-class="points-button--hover" url="/subpkg_user/pages/points-applications/index">全部申请</navigator>
+      <navigator class="points-button points-button--plain points-button--compact" hover-class="points-button--hover" url="/subpkg_user/pages/points-applications/index">全部提议</navigator>
       <navigator class="points-button points-button--plain points-button--compact" hover-class="points-button--hover" url="/subpkg_user/pages/person-points/index">积分账簿</navigator>
     </view>
-    <button class="points-text-button detail-refresh" bindtap="refresh" disabled="{{loading || opening || closing}}">刷新申请状态</button>
+    <button class="points-text-button detail-refresh" bindtap="refresh" disabled="{{loading || opening || closing}}">刷新提议状态</button>
   </block>
 </view>

@@ -3,16 +3,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
-import crypto from 'node:crypto';
+import { readContractInput } from './contract-input.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
-const contractRoot = path.resolve(root, '../contracts');
-const manifest = JSON.parse(fs.readFileSync(path.join(contractRoot, 'docs/coordination/points-v1/handoff.json'), 'utf8'));
-assert.equal(manifest.revision, 'points-v1-r6', 'Contract revision changed: review adapter before testing');
-for (const f of manifest.files) assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(contractRoot, f.path))).digest('hex'), f.sha256, 'Contract manifest drift: ' + f.path);
-const canonicalPaths = JSON.parse(fs.readFileSync(path.join(contractRoot, 'api/paths/points.yaml'), 'utf8'));
-const expectedOperations = ['getMyPointsEligibility', 'createPointApplication', 'listMyPointApplications', 'getMyPointApplication', 'getMyPointSummary', 'listMyPointLedger', 'createPointFileUploadCredentials', 'registerPointFile', 'getMyPointFile', 'getMyPointFileAccess', 'listMyPointAcceptingOrganizations', 'closeMyPointApplication'];
-assert.deepEqual(Object.entries(canonicalPaths).filter(([p]) => p.startsWith('/v1/users/me/points')).flatMap(([, ops]) => Object.values(ops).map(o => o.operationId).filter(Boolean)).sort(), expectedOperations.sort());
+// The pinned Contracts lock is the input authority; the integer-points r6 handoff is historical.
+const pointsPaths = JSON.parse(readContractInput('api/paths/points.yaml'));
+const servicePathsRaw = readContractInput('api/paths/service-hours.yaml');
+const myPointsOperations = Object.entries(pointsPaths)
+  .filter(([p]) => p.startsWith('/v1/users/me/points'))
+  .flatMap(([, ops]) => Object.values(ops).map(o => o.operationId).filter(Boolean)).sort();
+assert.deepEqual(myPointsOperations, ['createPointFileUploadCredentials', 'getMyPointFile', 'getMyPointFileAccess', 'getMyPointsEligibility', 'listMyPointAcceptingOrganizations', 'registerPointFile'].sort());
+const serviceOperations = [...servicePathsRaw.matchAll(/operationId:\s*"?([A-Za-z]+)"?/g)].map(m => m[1]);
+for (const operation of ['listMyServiceAssignments', 'getMyServiceAssignment', 'checkInMyService', 'checkOutMyService', 'listMyServiceRecords', 'getMyServiceRecordHistory', 'getMyServicePointsSummary', 'listMyServiceProposals', 'createServiceProposal', 'getMyServiceProposal', 'closeMyServiceProposal', 'getMyActivityRegistrationEligibility'])
+  assert.ok(serviceOperations.includes(operation), 'Missing contract operation ' + operation);
+for (const retired of ['createPointApplication', 'listMyPointApplications', 'getMyPointApplication', 'closeMyPointApplication', 'getMyPointSummary', 'listMyPointLedger'])
+  assert.ok(!JSON.stringify(pointsPaths).includes(retired), 'Retired operation still canonical: ' + retired);
+
 const requests = [], uploads = [], watchers = [], logs = [], authCalls = [];
 let identity = { id: 'user-1' }, recoveries = 0;
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -42,35 +48,47 @@ const api = load('subpkg_user/services/points.ts');
 const operations = load('subpkg_user/services/points-operation.ts');
 const state = load('subpkg_user/services/points-state.ts');
 const { HttpError, AuthError, NetworkError } = load('utils/error.ts');
-const body = { title: '志愿服务', description: '服务证明', fileIds: ['file-1'], acceptingOrganizationId: 'org-a' };
-const application = { ...body, personId: 'person-1', submittedBindingId: 'binding-1', personName: '申请人', acceptingOrganizationName: '原组织', accounting: { status: 'NONE', effectivePoints: 0 }, applicationId: 'app-1', applicantUserId: 'user-1', createdAt: '2026-10-18T01:00:00Z', status: 'PENDING', acceptanceBasis: { status: 'BOUND', organizationId: 'org-a', membershipId: 'cycle-a' } };
-const approved = { ...application, accounting: { status: 'EFFECTIVE', effectivePoints: 10, effectiveLedgerId: 'ledger-1' }, status: 'APPROVED', reviewerUserId: 'reviewer-1', reviewedAt: '2026-10-18T02:00:00Z', reviewNote: '核对通过', awardedPoints: 10, grantLedgerId: 'ledger-1' };
+
+const at = '2026-12-01T01:00:00Z';
+const submission = { organizationId: 'org-a', category: 'VOLUNTEERING', kind: 'MISSING_RECORD', target: { kind: 'SESSION', sessionId: 'session-1' }, claimedMinutes: 60, description: '服务说明', fileIds: ['file-1'] };
+const proposal = { proposalId: 'prop-1', personId: 'person-1', personDisplayName: '申请人', submittedUserId: 'user-1', submittedBindingId: 'binding-1', membershipId: 'cycle-a', submittedAt: at, submission, status: 'PENDING' };
+const resolution = { actorUserId: 'reviewer-1', decidedAt: '2026-12-01T02:00:00Z', reason: '核对通过' };
+const approved = { ...proposal, status: 'APPROVED', resolution: { ...resolution, recognizedMinutes: 60, recordId: 'record-1', recordVersion: 'v2' } };
+const rejected = { ...proposal, status: 'REJECTED', resolution: { ...resolution, reason: '证明不足' } };
+const closed = { ...proposal, status: 'CLOSED', resolution: { ...resolution, actorUserId: 'user-1', reason: '退出原组织，结束后重申' } };
+const item = { itemId: 'item-1', organizationId: 'org-a', category: 'VOLUNTEERING', title: '社区志愿服务', status: 'ACTIVE', createdAt: at };
+const session = { sessionId: 'session-1', itemId: 'item-1', title: '第一场', occurrence: { kind: 'DATE', date: '2026-11-20' }, attendanceRule: { mode: 'CHECK_IN_OUT', startsAt: '2026-11-20T01:00:00Z', endsAt: '2026-11-20T03:00:00Z' }, status: 'ACTIVE' };
+const participation = { personId: 'person-1', displayName: '申请人', sessionId: 'session-1', source: 'PERSON_SELECTION', state: 'ASSIGNED', version: 'p1' };
+const assignment = { item, session, participation };
+const record = { recordId: 'record-1', itemId: 'item-1', itemTitle: '社区志愿服务', sessionId: 'session-1', personId: 'person-1', personDisplayName: '申请人', organizationId: 'org-a', category: 'VOLUNTEERING', occurrence: { kind: 'DATE', date: '2026-11-20' }, source: 'PARTICIPATION', state: 'EFFECTIVE', minutes: 60, version: 'v2', ruleVersion: 'service-hours-r1', recognizedAt: at };
+const summary = { ruleVersion: 'service-hours-r1', evaluatedAt: at, excludedPartialPeriodCount: 0, metrics: { volunteeringMinutes: 60, volunteeringCount: 3, volunteeringPoints: '0.50', dutyMinutes: 20, dutyCount: 1, dutyPoints: '0.11', totalPoints: '0.61' } };
 const declaration = { fileName: '证明.pdf', kind: 'PDF', contentType: 'application/pdf', sizeBytes: 100 };
-const file = { ...declaration, fileId: 'file-1', ownerUserId: 'user-1', createdAt: '2026-10-18T01:00:00Z', unboundExpiresAt: '2099-10-19T01:00:00Z' };
+const file = { ...declaration, fileId: 'file-1', ownerUserId: 'user-1', createdAt: at, unboundExpiresAt: '2099-10-19T01:00:00Z' };
 const expiry = Math.floor(Date.now() / 1000) + 600;
 const credentials = { uploadId: 'upload-1', uploadExpiresAt: new Date(expiry * 1000).toISOString(), bucket: 'private-test', region: 'test-region', objectKeys: ['points/temp/object'], tmpSecretId: 'test-sts-id', tmpSecretKey: 'test-sts-secret', sessionToken: 'test-sts-token', expiredTime: expiry };
-function take(method, suffix) {
-  const r = requests.shift(); assert.ok(r, `Missing ${method} ${suffix}`);
-  assert.equal(r.method, method); assert.equal(r.url, 'https://test.invalid/v1/users/me/points' + suffix);
+function take(method, url) {
+  const r = requests.shift(); assert.ok(r, `Missing ${method} ${url}`);
+  assert.equal(r.method, method); assert.equal(r.url, 'https://test.invalid' + url);
   assert.equal(r.header.Authorization, 'Bearer test-token'); return r;
 }
+const takePoints = (method, suffix) => take(method, '/v1/users/me/points' + suffix);
+const takeAssignments = (method, suffix) => take(method, '/v1/users/me/service-assignments' + suffix);
 function respond(r, data, statusCode = 200, header = {}) { r.success({ statusCode, data: clone(data), header }); }
-async function read(call, suffix, data) { const p = call(); await flush(); const r = take('GET', suffix); respond(r, data); return p; }
-async function badRead(call, suffix, data) { const p = call(); await flush(); const r = take('GET', suffix); respond(r, data); await assert.rejects(p, e => e instanceof HttpError && e.statusCode === 502); }
-const page = (items, p = 1, pageSize = 20, totalItems = items.length) => ({ items, page: p, pageSize, totalItems });
+async function read(call, method, url, data) { const p = call(); await flush(); const r = take(method, url); respond(r, data); return p; }
+async function badRead(call, method, url, data) { const p = call(); await flush(); const r = take(method, url); respond(r, data); await assert.rejects(p, e => e instanceof HttpError && e.statusCode === 502); }
+const cursorPage = (items, nextCursor = null) => ({ items, nextCursor });
 
-assert.equal((await read(api.getMyPointsEligibility, '/eligibility', { eligible: false, reason: 'BUSINESS_STAGE_INELIGIBLE', evaluatedAt: application.createdAt })).eligible, false);
-await badRead(api.getMyPointsEligibility, '/eligibility', { eligible: true, reason: 'BUSINESS_STAGE_INELIGIBLE', evaluatedAt: application.createdAt });
-// Canonical eligibility reasons remain server-owned.
-for (const reason of ['ACCOUNT_UNAVAILABLE', 'NO_ACCEPTING_ORGANIZATION']) {
-  assert.equal((await read(api.getMyPointsEligibility, '/eligibility', { eligible: false, reason, evaluatedAt: application.createdAt })).reason, reason);
+assert.equal((await read(api.getMyPointsEligibility, 'GET', '/v1/users/me/points/eligibility', { eligible: false, reason: 'BUSINESS_STAGE_INELIGIBLE', evaluatedAt: at })).eligible, false);
+await badRead(api.getMyPointsEligibility, 'GET', '/v1/users/me/points/eligibility', { eligible: true, reason: 'BUSINESS_STAGE_INELIGIBLE', evaluatedAt: at });
+for (const reason of ['ACCOUNT_UNAVAILABLE', 'NO_ACCEPTING_ORGANIZATION', 'NO_BINDING', 'PERSON_UNAVAILABLE']) {
+  assert.equal((await read(api.getMyPointsEligibility, 'GET', '/v1/users/me/points/eligibility', { eligible: false, reason, evaluatedAt: at })).reason, reason);
 }
-const organizations = { evaluatedAt: application.createdAt, items: [{ organizationId: 'org-a', name: '组织A', membershipId: 'cycle-a' }] };
-assert.equal((await read(api.listMyPointAcceptingOrganizations, '/accepting-organizations', organizations)).items.length, 1);
+const organizations = { evaluatedAt: at, items: [{ organizationId: 'org-a', name: '组织A', membershipId: 'cycle-a' }] };
+assert.equal((await read(api.listMyPointAcceptingOrganizations, 'GET', '/v1/users/me/points/accepting-organizations', organizations)).items.length, 1);
 for (const items of [[organizations.items[0], organizations.items[0]], [{ ...organizations.items[0], membershipId: '' }], null]) {
-  await badRead(api.listMyPointAcceptingOrganizations, '/accepting-organizations', { ...organizations, items });
+  await badRead(api.listMyPointAcceptingOrganizations, 'GET', '/v1/users/me/points/accepting-organizations', { ...organizations, items });
 }
-const qualified = { eligible: true, evaluatedAt: application.createdAt };
+const qualified = { eligible: true, evaluatedAt: at };
 assert.equal(state.pointSubmissionView(qualified, organizations).selectedId, 'org-a');
 const multiple = { ...organizations, items: [...organizations.items, { organizationId: 'org-b', name: '组织B', membershipId: 'cycle-b' }] };
 assert.equal(state.pointSubmissionView(qualified, multiple).selectedId, '');
@@ -79,153 +97,185 @@ assert.equal(state.pointSubmissionView(qualified, multiple, 'org-gone').selected
 assert.equal(state.pointSubmissionView(qualified, { ...organizations, items: [] }).showApply, false);
 assert.equal(state.pointSubmissionView().qualificationKnown, false);
 assert.equal(state.pointSubmissionView(qualified, organizations).canSubmit, true);
-assert.equal(state.pointApplicationView(application, organizations).canClose, true);
-assert.equal(state.pointApplicationView(application, { ...organizations, items: [] }).canClose, true);
-assert.equal(state.pointApplicationView(application, { ...organizations, items: [] }).cannotContinueReview, true);
-assert.equal(state.pointApplicationView(application).acceptanceUnknown, true);
-assert.equal(state.pointApplicationView(approved, organizations).canClose, false);
-assert.throws(() => api.createPointApplication({ title: body.title, description: body.description, fileIds: body.fileIds }, 'key'));
-assert.throws(() => api.createPointApplication({ ...body, membershipId: 'injected-cycle' }, 'key'));
-const summary = { personId: 'person-1', balance: 0, totalGranted: 10, totalReversed: 10, evaluatedAt: application.createdAt };
-assert.equal((await read(api.getMyPointSummary, '/summary', summary)).balance, 0);
-for (const bad of [{ ...summary, balance: '0' }, { ...summary, balance: 1 }, { ...summary, totalGranted: 9007199254740992 }, { ...summary, personId: 'other' }]) await badRead(api.getMyPointSummary, '/summary', bad);
-let p = api.listMyPointApplications({ page: 2, pageSize: 1, status: 'PENDING' }); await flush(); let r = take('GET', '/applications');
-assert.deepEqual(clone(r.data), { page: 2, pageSize: 1, status: 'PENDING' }); respond(r, page([application], 2, 1, 2)); assert.equal((await p).page, 2);
-assert.equal((await read(api.listMyPointApplications, '/applications', page([]))).items.length, 0);
-await badRead(api.listMyPointApplications, '/applications', page([], 0));
-await badRead(api.listMyPointApplications, '/applications', page([application], 1, 20, '1'));
-await badRead(api.listMyPointApplications, '/applications', page([{ ...application, personId: 'other' }]));
-for (const invalid of [{ page: 0 }, { pageSize: 101 }, { userId: 'other' }, { status: 'UNKNOWN' }]) assert.throws(() => api.listMyPointApplications(invalid));
-assert.equal((await read(() => api.getMyPointApplication('app-1'), '/applications/app-1', approved)).awardedPoints, 10);
-// r6 preserves original review history while accounting tracks corrections/revocation.
-const corrected = { ...approved, reviewNote: undefined, accounting: { status: 'EFFECTIVE', effectivePoints: 3, effectiveLedgerId: 'corrected-1' } };
-assert.equal((await read(() => api.getMyPointApplication('app-1'), '/applications/app-1', corrected)).accounting.effectivePoints, 3);
-assert.equal((await read(() => api.getMyPointApplication('app-1'), '/applications/app-1', { ...corrected, accounting: { status: 'REVOKED', effectivePoints: 0 } })).awardedPoints, 10);
-for (const bad of [
-  { ...approved, reviewNote: null }, { ...approved, reviewNote: ' ' },
-  { ...application, personName: '' }, { ...application, acceptingOrganizationName: null },
-  { ...application, accounting: undefined }, { ...application, accounting: approved.accounting },
-  { ...approved, accounting: { status: 'NONE', effectivePoints: 0 } },
-  { ...approved, accounting: { status: 'REVOKED', effectivePoints: 1 } },
-  { ...approved, accounting: { status: 'EFFECTIVE', effectivePoints: 1 } },
-  { ...approved, accounting: { status: 'REVOKED', effectivePoints: 0, effectiveLedgerId: 'old' } },
-]) await badRead(() => api.getMyPointApplication('app-1'), '/applications/app-1', bad);
-const rejected = { ...application, status: 'REJECTED', reviewerUserId: 'reviewer-1', reviewedAt: approved.reviewedAt, reviewNote: '证明不足' };
-assert.equal((await read(() => api.getMyPointApplication('app-1'), '/applications/app-1', rejected)).reviewNote, '证明不足');
-for (const bad of [{ ...application, awardedPoints: 10 }, { ...approved, awardedPoints: 0 }, { ...rejected, grantLedgerId: 'ledger-1' }, { ...application, applicationId: 'other' }]) await badRead(() => api.getMyPointApplication('app-1'), '/applications/app-1', bad);
-// Direct replacement: reject old responses missing the frozen acceptance basis.
-const legacy = { ...application }; delete legacy.acceptanceBasis;
-await badRead(() => api.getMyPointApplication('app-1'), '/applications/app-1', legacy);
-const closed = { ...application, status: 'CLOSED', closedAt: application.createdAt, closedByUserId: 'user-1', closureReason: '退出原组织，结束后重申' };
-assert.equal((await read(() => api.getMyPointApplication('app-1'), '/applications/app-1', closed)).status, 'CLOSED');
-for (const bad of [{ ...closed, reviewerUserId: 'reviewer' }, { ...closed, awardedPoints: 1 }, { ...closed, closureReason: '' }, { ...application, closedAt: application.createdAt }]) {
-  await badRead(() => api.getMyPointApplication('app-1'), '/applications/app-1', bad);
-}
-p = api.listMyPointApplications({ status: 'CLOSED' }); await flush(); r = take('GET', '/applications'); respond(r, page([closed])); assert.equal((await p).items[0].status, 'CLOSED');
-const closing = operations.pointCloseOperation('app-1', { reason: closed.closureReason });
-p = closing.submit(); assert.equal(p, closing.submit()); await flush(); r = take('POST', '/applications/app-1:close');
-const closeKey = r.header['Idempotency-Key']; assert.deepEqual(clone(r.data), { reason: closed.closureReason });
-r.fail({ errMsg: 'request:fail timeout' }); await assert.rejects(p, NetworkError); assert.equal(closing.state, 'UNKNOWN');
-p = closing.submit(); await flush(); r = take('GET', '/applications/app-1'); respond(r, application); await flush();
-r = take('POST', '/applications/app-1:close'); assert.equal(r.header['Idempotency-Key'], closeKey); respond(r, closed); assert.equal((await p).status, 'CLOSED');
-p = closing.submit(); await flush(); r = take('GET', '/applications/app-1'); respond(r, closed); assert.equal((await p).status, 'CLOSED'); assert.equal(requests.length, 0);
-const race = operations.pointCloseOperation('app-1', { reason: '主动结束' });
-p = race.submit(); await flush(); r = take('POST', '/applications/app-1:close'); respond(r, { status: 409, type: '/problems/points-application-finalized' }, 409); await assert.rejects(p);
-p = race.submit(); await flush(); r = take('GET', '/applications/app-1'); respond(r, approved); assert.equal((await p).status, 'APPROVED'); assert.equal(requests.length, 0);
-assert.throws(() => operations.pointCloseOperation('app-1', { reason: ' ' }));
-assert.throws(() => operations.pointCloseOperation('app-1', { reason: '结束', userId: 'other' }));
-// An old create response without bound acceptance must not be accepted as r6 success.
-p = api.createPointApplication(body, 'old-provider'); await flush(); r = take('POST', '/applications'); respond(r, legacy, 201); await assert.rejects(p, HttpError);
-p = api.createPointApplication(body, 'wrong-organization'); await flush(); r = take('POST', '/applications'); respond(r, { ...application, acceptanceBasis: { ...application.acceptanceBasis, organizationId: 'other-org' } }, 201); await assert.rejects(p, HttpError);
-const grant = { ledgerId: 'ledger-1', personId: 'person-1', applicantUserId: 'user-1', submittedBindingId: 'binding-1', acceptanceBasis: application.acceptanceBasis, applicationId: 'app-1', operatorUserId: 'reviewer-1', reason: '通过', createdAt: application.createdAt, kind: 'GRANT', pointsDelta: 10 };
-const reversal = { ...grant, ledgerId: 'ledger-2', kind: 'REVERSAL', basis: '核对原材料', pointsDelta: -10, originalLedgerId: 'ledger-1' };
-assert.equal((await read(api.listMyPointLedger, '/ledger', page([grant, reversal]))).items[1].pointsDelta, -10);
-p = api.listMyPointLedger({ kind: 'REVERSAL', pageSize: 1 }); await flush(); r = take('GET', '/ledger'); assert.equal(r.data.kind, 'REVERSAL'); respond(r, page([reversal], 1, 1)); await p;
-await badRead(api.listMyPointLedger, '/ledger', page([{ ...grant, pointsDelta: -1 }]));
-await badRead(api.listMyPointLedger, '/ledger', page([{ ...reversal, originalLedgerId: undefined }]));
-const replacement = { ...grant, ledgerId: 'corrected-1', kind: 'CORRECTION_GRANT', pointsDelta: 3, reason: '纠错', basis: '原材料', originalLedgerId: grant.ledgerId, correctionId: 'correction-1' };
-const nextReversal = { ...reversal, ledgerId: 'reversed-2', pointsDelta: -3, originalLedgerId: replacement.ledgerId, correctionId: 'correction-2' };
-const nextReplacement = { ...replacement, ledgerId: 'corrected-2', pointsDelta: 5, originalLedgerId: replacement.ledgerId, correctionId: 'correction-2' };
-const finalReversal = { ...reversal, ledgerId: 'reversed-3', pointsDelta: -5, originalLedgerId: nextReplacement.ledgerId };
-const chain = [ { ...grant, reason: undefined }, { ...reversal, correctionId: 'correction-1' }, replacement, nextReversal, nextReplacement, finalReversal ];
-p = api.listMyPointLedger({ applicationId: 'app-1', pageSize: 10 }); await flush(); r = take('GET', '/ledger');
-assert.deepEqual(clone(r.data), { page: 1, pageSize: 10, applicationId: 'app-1' }); respond(r, page(chain, 1, 10));
-assert.equal((await p).items.reduce((sum, row) => sum + row.pointsDelta, 0), 0);
-p = api.listMyPointLedger({ kind: 'CORRECTION_GRANT' }); await flush(); r = take('GET', '/ledger');
-assert.equal(r.data.kind, 'CORRECTION_GRANT'); respond(r, page([replacement])); await p;
-await badRead(() => api.listMyPointLedger({ applicationId: 'another' }), '/ledger', page([grant]));
-for (const bad of [ { ...replacement, correctionId: undefined }, { ...replacement, pointsDelta: 11 },
-  { ...replacement, basis: undefined }, { ...reversal, reason: undefined }, { ...grant, basis: 'invalid' },
-  { ...grant, correctionId: 'invalid' }, { ...replacement, personId: 'another' }, { ...grant, kind: 'FUTURE' } ])
-  await badRead(api.listMyPointLedger, '/ledger', page([bad]));
-assert.throws(() => api.createPointApplication({ ...body, awardedPoints: 100 }, 'key'));
-assert.throws(() => api.createPointApplication({ ...body, userId: 'other' }, 'key'));
-assert.throws(() => api.createPointApplication({ ...body, fileIds: ['x', 'x'] }, 'key'));
-await assert.rejects(api.createPointApplication(body, 'bad key'));
+assert.equal(state.serviceProposalView(proposal, organizations).canClose, true);
+assert.equal(state.serviceProposalView(proposal, { ...organizations, items: [] }).cannotContinueReview, true);
+assert.equal(state.serviceProposalView(proposal).acceptanceUnknown, true);
+assert.equal(state.serviceProposalView(approved, organizations).canClose, false);
+assert.equal(state.serviceCategoryLabel('DUTY_SERVICE'), '办公室值班');
+assert.equal(state.serviceOccurrenceText({ kind: 'PERIOD', period: { from: '2026-11-01', through: '2026-11-30' }, sourceOrdinal: '第3次值班' }), '2026-11-01 ~ 2026-11-30（第3次值班）');
 
-const mutable = clone(body), op = operations.pointApplicationOperation(mutable);
-mutable.title = 'changed'; mutable.fileIds.push('injected');
-p = op.submit(); assert.equal(op.submit(), p); await flush(); r = take('POST', '/applications');
-assert.deepEqual(clone(r.data), body); const key = r.header['Idempotency-Key']; assert.match(key, /^[A-Za-z0-9_-]{1,128}$/);
+// Proposal bodies are validated before any request; injected or malformed fields never reach the wire.
+for (const bad of [
+  { ...submission, claimedMinutes: 0 }, { ...submission, claimedMinutes: 1.5 },
+  { ...submission, description: ' ' }, { ...submission, description: '长'.repeat(2001) },
+  { ...submission, kind: 'FUTURE' }, { ...submission, category: 'OTHER' },
+  { ...submission, target: { kind: 'SESSION' } }, { ...submission, target: { kind: 'RECORD', recordId: 'record-1' } },
+  { ...submission, target: { kind: 'OFFLINE', title: '线下', date: '2026-13-40' } },
+  { ...submission, fileIds: ['x', 'x'] }, { ...submission, userId: 'other' },
+  { ...submission, membershipId: 'injected-cycle' },
+]) assert.throws(() => api.createServiceProposal(bad, 'key'));
+assert.equal((await read(() => api.getMyServicePointsSummary(), 'GET', '/v1/users/me/points/service-summary', summary)).metrics.totalPoints, '0.61');
+for (const bad of [
+  { ...summary, ruleVersion: 'service-hours-r2' },
+  { ...summary, metrics: { ...summary.metrics, totalPoints: '0.6' } },
+  { ...summary, metrics: { ...summary.metrics, volunteeringPoints: 0.5 } },
+  { ...summary, metrics: { ...summary.metrics, volunteeringMinutes: -1 } },
+  { ...summary, metrics: { ...summary.metrics, dutyCount: 1.5 } },
+  { ...summary, excludedPartialPeriodCount: '0' },
+]) await badRead(() => api.getMyServicePointsSummary(), 'GET', '/v1/users/me/points/service-summary', bad);
+let p = api.getMyServicePointsSummary({ from: '2026-11-01', through: '2026-11-30' }); await flush();
+let r = takePoints('GET', '/service-summary'); assert.deepEqual(clone(r.data), { from: '2026-11-01', through: '2026-11-30' }); respond(r, summary); await p;
+assert.throws(() => api.getMyServicePointsSummary({ from: '2026-12-01', through: '2026-11-01' }));
+assert.throws(() => api.getMyServicePointsSummary({ page: 1 }));
+
+// Cursor pages replace the retired 1-based ledger pagination.
+p = api.listMyServiceRecords({ limit: 1, category: 'VOLUNTEERING', cursor: 'opaque' }); await flush();
+r = takePoints('GET', '/service-records'); assert.deepEqual(clone(r.data), { limit: 1, cursor: 'opaque', category: 'VOLUNTEERING' });
+respond(r, cursorPage([record], 'next')); assert.equal((await p).nextCursor, 'next');
+assert.equal((await read(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([]))).items.length, 0);
+await badRead(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([record], 5));
+await badRead(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([{ ...record, personId: 'other' }]));
+await badRead(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([{ ...record, ruleVersion: 'points-v1-r6' }]));
+await badRead(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([{ ...record, minutes: 0 }]));
+await badRead(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([{ ...record, occurrence: { kind: 'DATE', date: '2026-11-20', sourceOrdinal: 'x' } }]));
+for (const invalid of [{ limit: 0 }, { limit: 101 }, { cursor: '' }, { category: 'OTHER' }, { from: '2026-11-31' }, { userId: 'other' }]) assert.throws(() => api.listMyServiceRecords(invalid));
+const periodRecord = { ...record, recordId: 'record-2', occurrence: { kind: 'PERIOD', period: { from: '2026-11-01', through: '2026-11-30' }, sourceOrdinal: '第2次值班' }, source: 'IMPORT' };
+assert.equal((await read(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([periodRecord]))).items[0].occurrence.kind, 'PERIOD');
+const revoked = { ...record, state: 'REVOKED', minutes: undefined, version: 'v3' };
+assert.equal((await read(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([revoked]))).items[0].state, 'REVOKED');
+const history = { record, revisions: [
+  { version: 'v1', action: 'RECOGNIZE', minutes: 90, actorUserId: 'reviewer-1', actedAt: at },
+  { version: 'v2', action: 'CORRECT', minutes: 60, actorUserId: 'reviewer-1', actedAt: '2026-12-02T01:00:00Z', reason: '核对原始签到', proposalId: 'prop-1' },
+] };
+assert.equal((await read(() => api.getMyServiceRecordHistory('record-1'), 'GET', '/v1/users/me/points/service-records/record-1', history)).revisions.length, 2);
+await badRead(() => api.getMyServiceRecordHistory('record-1'), 'GET', '/v1/users/me/points/service-records/record-1', { record, revisions: [] });
+await badRead(() => api.getMyServiceRecordHistory('record-1'), 'GET', '/v1/users/me/points/service-records/record-1', { record: { ...record, personId: 'other' }, revisions: history.revisions });
+
+p = api.listMyServiceProposals({ limit: 1, status: 'PENDING' }); await flush(); r = takePoints('GET', '/service-proposals');
+assert.deepEqual(clone(r.data), { limit: 1, status: 'PENDING' }); respond(r, cursorPage([proposal], 'next')); assert.equal((await p).items[0].status, 'PENDING');
+await badRead(() => api.listMyServiceProposals(), 'GET', '/v1/users/me/points/service-proposals', cursorPage([{ ...proposal, personId: 'other' }]));
+await badRead(() => api.listMyServiceProposals(), 'GET', '/v1/users/me/points/service-proposals', cursorPage([{ ...proposal, resolution }]));
+for (const invalid of [{ status: 'UNKNOWN' }, { page: 1 }]) assert.throws(() => api.listMyServiceProposals(invalid));
+assert.equal((await read(() => api.getMyServiceProposal('prop-1'), 'GET', '/v1/users/me/points/service-proposals/prop-1', approved)).resolution.recognizedMinutes, 60);
+for (const bad of [
+  { ...approved, resolution: { ...resolution } },
+  { ...approved, resolution: { ...approved.resolution, recognizedMinutes: 0 } },
+  { ...rejected, resolution: { ...rejected.resolution, recordId: 'record-1' } },
+  { ...closed, resolution: { ...closed.resolution, recognizedMinutes: 60 } },
+  { ...proposal, personDisplayName: '' }, { ...proposal, membershipId: '' },
+  { ...proposal, submission: { ...submission, claimedMinutes: '60' } },
+]) await badRead(() => api.getMyServiceProposal('prop-1'), 'GET', '/v1/users/me/points/service-proposals/prop-1', bad);
+await badRead(() => api.getMyServiceProposal('prop-1'), 'GET', '/v1/users/me/points/service-proposals/prop-1', { ...proposal, proposalId: 'other' });
+
+// Close keeps the original intent: query before replay, review race returns the real terminal state.
+const closing = operations.serviceProposalCloseOperation('prop-1', { reason: closed.resolution.reason });
+p = closing.submit(); assert.equal(p, closing.submit()); await flush(); r = takePoints('POST', '/service-proposals/prop-1:close');
+const closeKey = r.header['Idempotency-Key']; assert.deepEqual(clone(r.data), { reason: closed.resolution.reason });
+r.fail({ errMsg: 'request:fail timeout' }); await assert.rejects(p, NetworkError); assert.equal(closing.state, 'UNKNOWN');
+p = closing.submit(); await flush(); r = takePoints('GET', '/service-proposals/prop-1'); respond(r, proposal); await flush();
+r = takePoints('POST', '/service-proposals/prop-1:close'); assert.equal(r.header['Idempotency-Key'], closeKey); respond(r, closed); assert.equal((await p).status, 'CLOSED');
+p = closing.submit(); await flush(); r = takePoints('GET', '/service-proposals/prop-1'); respond(r, closed); assert.equal((await p).status, 'CLOSED'); assert.equal(requests.length, 0);
+const race = operations.serviceProposalCloseOperation('prop-1', { reason: '主动结束' });
+p = race.submit(); await flush(); r = takePoints('POST', '/service-proposals/prop-1:close'); respond(r, { status: 409, type: '/problems/service-state-conflict' }, 409); await assert.rejects(p);
+p = race.submit(); await flush(); r = takePoints('GET', '/service-proposals/prop-1'); respond(r, approved); assert.equal((await p).status, 'APPROVED'); assert.equal(requests.length, 0);
+assert.throws(() => operations.serviceProposalCloseOperation('prop-1', { reason: ' ' }));
+assert.throws(() => operations.serviceProposalCloseOperation('prop-1', { reason: '结束', userId: 'other' }));
+
+// Create echoes must preserve the submitted intent; a different organization/target is not success.
+p = api.createServiceProposal(submission, 'echo-org'); await flush(); r = takePoints('POST', '/service-proposals');
+respond(r, { ...proposal, submission: { ...submission, organizationId: 'other-org' } }, 201); await assert.rejects(p, HttpError);
+p = api.createServiceProposal(submission, 'echo-minutes'); await flush(); r = takePoints('POST', '/service-proposals');
+respond(r, { ...proposal, submission: { ...submission, claimedMinutes: 30 } }, 201); await assert.rejects(p, HttpError);
+const mutable = clone(submission), op = operations.serviceProposalOperation(mutable);
+mutable.description = 'changed'; mutable.fileIds.push('injected');
+p = op.submit(); assert.equal(op.submit(), p); await flush(); r = takePoints('POST', '/service-proposals');
+assert.deepEqual(clone(r.data), submission); const key = r.header['Idempotency-Key']; assert.match(key, /^[A-Za-z0-9_-]{1,128}$/);
 r.fail({ errMsg: 'request:fail timeout' }); await assert.rejects(p, NetworkError); assert.equal(op.state, 'UNKNOWN');
-p = op.submit(); await flush(); r = take('POST', '/applications'); assert.equal(r.header['Idempotency-Key'], key); assert.deepEqual(clone(r.data), body);
-respond(r, { type: '/problems/points-operation-in-progress', status: 409 }, 409); await assert.rejects(p, e => e.problemType === '/problems/points-operation-in-progress'); assert.equal(op.state, 'UNKNOWN');
-p = op.submit(); await flush(); r = take('POST', '/applications'); assert.equal(r.header['Idempotency-Key'], key); respond(r, application, 202); await assert.rejects(p, HttpError); assert.equal(op.state, 'UNKNOWN');
-p = op.submit(); await flush(); r = take('POST', '/applications'); respond(r, application, 201); assert.equal((await p).status, 'PENDING'); assert.equal(op.state, 'CONFIRMED');
-p = op.submit(); await flush(); r = take('GET', '/applications/app-1'); respond(r, approved); assert.equal((await p).status, 'APPROVED');
-const fresh = operations.pointApplicationOperation(body); p = fresh.submit(); await flush(); r = take('POST', '/applications'); assert.notEqual(r.header['Idempotency-Key'], key); respond(r, { type: '/problems/points-ineligible', status: 403 }, 403); await assert.rejects(p, e => e.statusCode === 403); assert.equal(fresh.state, 'REJECTED'); await assert.rejects(fresh.submit());
-for (const [status, type] of [[400, 'points-file-unavailable'], [403, 'forbidden'], [404, 'not-found'], [409, 'points-idempotency-conflict'], [429, 'rate-limited'], [503, 'points-dependency-unavailable']]) {
-  p = api.createPointApplication(body, 'stable-key'); await flush(); r = take('POST', '/applications'); respond(r, { type: '/problems/' + type, status }, status, { 'Retry-After': '2' });
+p = op.submit(); await flush(); r = takePoints('POST', '/service-proposals'); assert.equal(r.header['Idempotency-Key'], key); assert.deepEqual(clone(r.data), submission);
+respond(r, { type: '/problems/service-operation-in-progress', status: 409 }, 409); await assert.rejects(p, e => e.problemType === '/problems/service-operation-in-progress'); assert.equal(op.state, 'UNKNOWN');
+p = op.submit(); await flush(); r = takePoints('POST', '/service-proposals'); assert.equal(r.header['Idempotency-Key'], key); respond(r, proposal, 202); await assert.rejects(p, HttpError); assert.equal(op.state, 'UNKNOWN');
+p = op.submit(); await flush(); r = takePoints('POST', '/service-proposals'); respond(r, proposal, 201); assert.equal((await p).status, 'PENDING'); assert.equal(op.state, 'CONFIRMED');
+p = op.submit(); await flush(); r = takePoints('GET', '/service-proposals/prop-1'); respond(r, approved); assert.equal((await p).status, 'APPROVED');
+const fresh = operations.serviceProposalOperation(submission); p = fresh.submit(); await flush(); r = takePoints('POST', '/service-proposals'); assert.notEqual(r.header['Idempotency-Key'], key); respond(r, { type: '/problems/points-ineligible', status: 403 }, 403); await assert.rejects(p, e => e.statusCode === 403); assert.equal(fresh.state, 'REJECTED'); await assert.rejects(fresh.submit());
+for (const [status, type] of [[400, 'points-file-unavailable'], [403, 'forbidden'], [404, 'not-found'], [409, 'service-duplicate-record'], [409, 'service-stale-version'], [429, 'rate-limited'], [503, 'points-dependency-unavailable']]) {
+  p = api.createServiceProposal(submission, 'stable-key'); await flush(); r = takePoints('POST', '/service-proposals'); respond(r, { type: '/problems/' + type, status }, status, { 'Retry-After': '2' });
   await assert.rejects(p, e => e instanceof HttpError && e.statusCode === status && e.problemType === '/problems/' + type && e.retryAfterMs === 2000 && e.raw === undefined && api.pointsErrorMessage(e).length > 0);
 }
-p = api.createPointApplication(body, 'stable-key'); await flush(); r = take('POST', '/applications'); respond(r, {}, 401); await assert.rejects(p, AuthError); assert.equal(recoveries, 0); assert.equal(requests.length, 0);
+p = api.createServiceProposal(submission, 'stable-key'); await flush(); r = takePoints('POST', '/service-proposals'); respond(r, {}, 401); await assert.rejects(p, AuthError); assert.equal(recoveries, 0); assert.equal(requests.length, 0);
 
-assert.equal((await read(() => api.getMyPointFile('file-1'), '/files/file-1', file)).fileId, 'file-1');
-await badRead(() => api.getMyPointFile('file-1'), '/files/file-1', { ...file, ownerUserId: 'other' });
-await badRead(() => api.getMyPointFile('file-1'), '/files/file-1', { ...file, applicationId: 'app-1' });
-assert.equal((await read(() => api.getMyPointFileAccess('file-1'), '/files/file-1/access', { url: 'https://private.invalid/signed', expiresAt: application.createdAt })).url, 'https://private.invalid/signed');
-await badRead(() => api.getMyPointFileAccess('file-1'), '/files/file-1/access', { url: 'http://public.invalid/file', expiresAt: application.createdAt });
+// Personal assignments and check-in/out: server time is authoritative, each event at most once.
+assert.equal((await read(() => api.listMyServiceAssignments(), 'GET', '/v1/users/me/service-assignments', cursorPage([assignment]))).items[0].session.sessionId, 'session-1');
+await badRead(() => api.listMyServiceAssignments(), 'GET', '/v1/users/me/service-assignments', cursorPage([{ ...assignment, participation: { ...participation, personId: 'other' } }]));
+await badRead(() => api.listMyServiceAssignments(), 'GET', '/v1/users/me/service-assignments', cursorPage([{ ...assignment, session: { ...session, itemId: 'other-item' } }]));
+assert.equal((await read(() => api.getMyServiceAssignment('session-1'), 'GET', '/v1/users/me/service-assignments/session-1', assignment)).participation.state, 'ASSIGNED');
+await badRead(() => api.getMyServiceAssignment('session-1'), 'GET', '/v1/users/me/service-assignments/session-1', { ...assignment, session: { ...session, sessionId: 'other' } });
+const checkedIn = { ...assignment, participation: { ...participation, checkInAt: '2026-11-20T01:05:00Z', version: 'p2' } };
+const checkedOut = { ...assignment, participation: { ...participation, checkInAt: '2026-11-20T01:05:00Z', checkOutAt: '2026-11-20T02:30:00Z', candidateMinutes: 85, version: 'p3' } };
+const checkIn = operations.serviceAttendanceOperation('session-1', 'check-in');
+p = checkIn.submit(); assert.equal(p, checkIn.submit()); await flush(); r = takeAssignments('POST', '/session-1:check-in');
+const checkInKey = r.header['Idempotency-Key']; assert.equal(r.data, undefined);
+r.fail({ errMsg: 'request:fail timeout' }); await assert.rejects(p, NetworkError); assert.equal(checkIn.state, 'UNKNOWN');
+p = checkIn.submit(); await flush(); r = takeAssignments('GET', '/session-1'); respond(r, assignment); await flush();
+r = takeAssignments('POST', '/session-1:check-in'); assert.equal(r.header['Idempotency-Key'], checkInKey); respond(r, checkedIn); assert.equal((await p).participation.checkInAt, checkedIn.participation.checkInAt);
+// A recorded event confirms the intent from facts without another POST.
+p = checkIn.submit(); await flush(); r = takeAssignments('GET', '/session-1'); respond(r, checkedIn); assert.equal((await p).participation.version, 'p2'); assert.equal(requests.length, 0);
+const checkOut = operations.serviceAttendanceOperation('session-1', 'check-out');
+p = checkOut.submit(); await flush(); r = takeAssignments('POST', '/session-1:check-out');
+const checkOutKey = r.header['Idempotency-Key']; assert.notEqual(checkOutKey, checkInKey);
+respond(r, checkedOut); assert.equal((await p).participation.candidateMinutes, 85);
+await badRead(() => api.checkInMyService('session-1', 'no-event'), 'POST', '/v1/users/me/service-assignments/session-1:check-in', assignment);
+p = api.checkOutMyService('session-1', 'window-closed'); await flush(); r = takeAssignments('POST', '/session-1:check-out');
+respond(r, { type: '/problems/service-state-conflict', status: 409 }, 409); await assert.rejects(p, e => e.problemType === '/problems/service-state-conflict');
+const fixedAssignment = { ...assignment, session: { ...session, attendanceRule: { mode: 'FIXED', minutes: 120 } } };
+assert.equal((await read(() => api.getMyServiceAssignment('session-1'), 'GET', '/v1/users/me/service-assignments/session-1', fixedAssignment)).session.attendanceRule.minutes, 120);
+await badRead(() => api.getMyServiceAssignment('session-1'), 'GET', '/v1/users/me/service-assignments/session-1', { ...assignment, session: { ...session, attendanceRule: { mode: 'CHECK_IN_OUT', startsAt: session.attendanceRule.endsAt, endsAt: session.attendanceRule.startsAt } } });
+
+// Private POINTS files keep their dedicated upload/registration/recovery flow; binding is now proposalId.
+assert.equal((await read(() => api.getMyPointFile('file-1'), 'GET', '/v1/users/me/points/files/file-1', file)).fileId, 'file-1');
+await badRead(() => api.getMyPointFile('file-1'), 'GET', '/v1/users/me/points/files/file-1', { ...file, ownerUserId: 'other' });
+await badRead(() => api.getMyPointFile('file-1'), 'GET', '/v1/users/me/points/files/file-1', { ...file, proposalId: 'prop-1' });
+assert.equal((await read(() => api.getMyPointFileAccess('file-1'), 'GET', '/v1/users/me/points/files/file-1/access', { url: 'https://private.invalid/signed', expiresAt: at })).url, 'https://private.invalid/signed');
+await badRead(() => api.getMyPointFileAccess('file-1'), 'GET', '/v1/users/me/points/files/file-1/access', { url: 'http://public.invalid/file', expiresAt: at });
 for (const bad of [{ ...declaration, kind: 'VIDEO' }, { ...declaration, sizeBytes: 10485761 }, { ...declaration, kind: 'IMAGE' }, { ...declaration, url: 'https://public.invalid' }]) assert.throws(() => api.createPointFileUploadCredentials([bad], 'key'));
 const upload = operations.pointFileUploadOperation(declaration, '/tmp/proof.pdf');
-p = upload.upload(); assert.equal(upload.upload(), p); await flush(); r = take('POST', '/file-upload-credentials'); const uploadKey = r.header['Idempotency-Key']; assert.deepEqual(clone(r.data), { files: [declaration] }); r.fail({ errMsg: 'network' }); await assert.rejects(p);
-p = upload.upload(); await flush(); r = take('POST', '/file-upload-credentials'); assert.equal(r.header['Idempotency-Key'], uploadKey); respond(r, credentials); await flush();
+p = upload.upload(); assert.equal(upload.upload(), p); await flush(); r = takePoints('POST', '/file-upload-credentials'); const uploadKey = r.header['Idempotency-Key']; assert.deepEqual(clone(r.data), { files: [declaration] }); r.fail({ errMsg: 'network' }); await assert.rejects(p);
+p = upload.upload(); await flush(); r = takePoints('POST', '/file-upload-credentials'); assert.equal(r.header['Idempotency-Key'], uploadKey); respond(r, credentials); await flush();
 let sdk = uploads.shift(); assert.equal(sdk.method, 'PUT'); assert.equal(sdk.opts.ContentLength, 100); assert.equal(sdk.opts.Headers['x-cos-forbid-overwrite'], 'true'); assert.equal(sdk.opts.Headers['x-cos-acl'], 'private'); assert.equal(sdk.opts.Headers['Content-Type'], 'application/pdf'); assert.equal(sdk.opts.Key, credentials.objectKeys[0]);
-assert.equal(requests.length, 0); sdk.cb(null, { ETag: 'etag' }); await flush(); r = take('POST', '/files'); const registerKey = r.header['Idempotency-Key']; assert.notEqual(registerKey, uploadKey); assert.deepEqual(clone(r.data), { uploadId: 'upload-1', fileIndex: 0 });
+assert.equal(requests.length, 0); sdk.cb(null, { ETag: 'etag' }); await flush(); r = takePoints('POST', '/files'); const registerKey = r.header['Idempotency-Key']; assert.notEqual(registerKey, uploadKey); assert.deepEqual(clone(r.data), { uploadId: 'upload-1', fileIndex: 0 });
 r.fail({ errMsg: 'request:fail timeout' }); await assert.rejects(p);
-p = upload.upload(); await flush(); r = take('POST', '/files'); assert.equal(r.header['Idempotency-Key'], registerKey); assert.equal(uploads.length, 0); respond(r, file, 201); const result = await p; assert.equal(result.fileId, 'file-1'); assert.equal(result.url, undefined); assert.equal(result.fileUrl, undefined);
-p = upload.upload(); await flush(); r = take('GET', '/files/file-1'); respond(r, { ...file, unboundExpiresAt: undefined, applicationId: 'app-1' }); await p;
+p = upload.upload(); await flush(); r = takePoints('POST', '/files'); assert.equal(r.header['Idempotency-Key'], registerKey); assert.equal(uploads.length, 0); respond(r, file, 201); const result = await p; assert.equal(result.fileId, 'file-1'); assert.equal(result.url, undefined); assert.equal(result.fileUrl, undefined);
+p = upload.upload(); await flush(); r = takePoints('GET', '/files/file-1'); respond(r, { ...file, unboundExpiresAt: undefined, proposalId: 'prop-1' }); await p;
 // Lost PUT response: registration confirms the original object without a second PUT.
 const lostUpload = operations.pointFileUploadOperation(declaration, '/tmp/lost.pdf');
-p = lostUpload.upload(); await flush(); r = take('POST', '/file-upload-credentials'); respond(r, credentials); await flush(); sdk = uploads.shift(); sdk.cb(new Error('response lost')); await assert.rejects(p);
-p = lostUpload.upload(); await flush(); r = take('POST', '/files'); const lostRegisterKey = r.header['Idempotency-Key'];
+p = lostUpload.upload(); await flush(); r = takePoints('POST', '/file-upload-credentials'); respond(r, credentials); await flush(); sdk = uploads.shift(); sdk.cb(new Error('response lost')); await assert.rejects(p);
+p = lostUpload.upload(); await flush(); r = takePoints('POST', '/files'); const lostRegisterKey = r.header['Idempotency-Key'];
 respond(r, { type: '/problems/points-dependency-unavailable', status: 503 }, 503); await assert.rejects(p); assert.equal(uploads.length, 0);
-p = lostUpload.upload(); await flush(); r = take('POST', '/files'); assert.equal(r.header['Idempotency-Key'], lostRegisterKey); respond(r, file, 201); await p; assert.equal(uploads.length, 0);
+p = lostUpload.upload(); await flush(); r = takePoints('POST', '/files'); assert.equal(r.header['Idempotency-Key'], lostRegisterKey); respond(r, file, 201); await p; assert.equal(uploads.length, 0);
 // Definite unavailable material allows only the same credential key/object and registration key.
 const failedUpload = operations.pointFileUploadOperation(declaration, '/tmp/failed.pdf');
-p = failedUpload.upload(); await flush(); r = take('POST', '/file-upload-credentials'); const failedCredentialKey = r.header['Idempotency-Key']; respond(r, credentials); await flush(); sdk = uploads.shift(); sdk.cb(new Error('PUT failed')); await assert.rejects(p);
-p = failedUpload.upload(); await flush(); r = take('POST', '/files'); const failedRegisterKey = r.header['Idempotency-Key']; respond(r, { type: '/problems/points-file-unavailable', status: 400 }, 400); await flush();
-r = take('POST', '/file-upload-credentials'); assert.equal(r.header['Idempotency-Key'], failedCredentialKey); respond(r, credentials); await flush(); sdk = uploads.shift(); assert.equal(sdk.method, 'PUT'); assert.equal(sdk.opts.Key, credentials.objectKeys[0]); sdk.cb(null, {}); await flush(); r = take('POST', '/files'); assert.equal(r.header['Idempotency-Key'], failedRegisterKey); respond(r, file, 201); await p;
+p = failedUpload.upload(); await flush(); r = takePoints('POST', '/file-upload-credentials'); const failedCredentialKey = r.header['Idempotency-Key']; respond(r, credentials); await flush(); sdk = uploads.shift(); sdk.cb(new Error('PUT failed')); await assert.rejects(p);
+p = failedUpload.upload(); await flush(); r = takePoints('POST', '/files'); const failedRegisterKey = r.header['Idempotency-Key']; respond(r, { type: '/problems/points-file-unavailable', status: 400 }, 400); await flush();
+r = takePoints('POST', '/file-upload-credentials'); assert.equal(r.header['Idempotency-Key'], failedCredentialKey); respond(r, credentials); await flush(); sdk = uploads.shift(); assert.equal(sdk.method, 'PUT'); assert.equal(sdk.opts.Key, credentials.objectKeys[0]); sdk.cb(null, {}); await flush(); r = takePoints('POST', '/files'); assert.equal(r.header['Idempotency-Key'], failedRegisterKey); respond(r, file, 201); await p;
 // Missing/expired credentials never reach COS or registration; expiry never silently rotates the key.
 const expiredUpload = operations.pointFileUploadOperation(declaration, '/tmp/expired.pdf');
-p = expiredUpload.upload(); await flush(); r = take('POST', '/file-upload-credentials');
+p = expiredUpload.upload(); await flush(); r = takePoints('POST', '/file-upload-credentials');
 const expiredKey = r.header['Idempotency-Key'];
 respond(r, { ...credentials, expiredTime: 1, uploadExpiresAt: '1970-01-01T00:00:01Z' }); await assert.rejects(p, /过期/); assert.equal(uploads.length, 0);
-p = expiredUpload.upload(); await flush(); r = take('POST', '/file-upload-credentials'); assert.equal(r.header['Idempotency-Key'], expiredKey);
+p = expiredUpload.upload(); await flush(); r = takePoints('POST', '/file-upload-credentials'); assert.equal(r.header['Idempotency-Key'], expiredKey);
 respond(r, { type: '/problems/points-upload-expired', status: 409 }, 409); await assert.rejects(p, e => e.problemType === '/problems/points-upload-expired');
-p = api.createPointFileUploadCredentials([declaration], 'credential-test'); await flush(); r = take('POST', '/file-upload-credentials'); respond(r, { ...credentials, objectKeys: [] }); await assert.rejects(p, HttpError);
-p = api.getMyPointFileAccess('other/file'); await flush(); r = take('GET', '/files/other%2Ffile/access'); respond(r, { type: '/problems/not-found', status: 404 }, 404); await assert.rejects(p, e => e.statusCode === 404 && e.raw === undefined);
+p = api.createPointFileUploadCredentials([declaration], 'credential-test'); await flush(); r = takePoints('POST', '/file-upload-credentials'); respond(r, { ...credentials, objectKeys: [] }); await assert.rejects(p, HttpError);
+p = api.getMyPointFileAccess('other/file'); await flush(); r = takePoints('GET', '/files/other%2Ffile/access'); respond(r, { type: '/problems/not-found', status: 404 }, 404); await assert.rejects(p, e => e.statusCode === 404 && e.raw === undefined);
 // A mid-upload account change cannot register the old account's object.
 const abandoned = operations.pointFileUploadOperation(declaration, '/tmp/abandoned.pdf');
-p = abandoned.upload(); await flush(); r = take('POST', '/file-upload-credentials'); respond(r, credentials); await flush(); sdk = uploads.shift();
+p = abandoned.upload(); await flush(); r = takePoints('POST', '/file-upload-credentials'); respond(r, credentials); await flush(); sdk = uploads.shift();
 identity = { id: 'other' }; watchers.forEach(f => f()); sdk.cb(null, {}); await assert.rejects(p, AuthError); assert.equal(requests.length, 0);
 identity = { id: 'user-1' }; watchers.forEach(f => f());
 // Account change and logout/relogin invalidate outstanding reads and reusable operation handles.
-p = api.getMyPointSummary(); await flush(); r = take('GET', '/summary'); identity = { id: 'other' }; watchers.forEach(f => f()); respond(r, summary); await assert.rejects(p, AuthError);
+p = api.getMyServicePointsSummary(); await flush(); r = takePoints('GET', '/service-summary'); identity = { id: 'other' }; watchers.forEach(f => f()); respond(r, summary); await assert.rejects(p, AuthError);
 identity = { id: '' }; watchers.forEach(f => f()); identity = { id: 'user-1' }; watchers.forEach(f => f()); await assert.rejects(op.submit(), AuthError);
 await assert.rejects(closing.submit(), AuthError);
+await assert.rejects(checkIn.submit(), AuthError);
 assert.equal(requests.length, 0); assert.equal(uploads.length, 0);
 assert.ok(authCalls.every(([mode, retry]) => mode === 'required' && retry === false));
-const logged = JSON.stringify(logs); for (const secret of ['test-token', 'test-sts-secret', 'test-sts-token', '服务证明', 'https://private.invalid/signed']) assert.ok(!logged.includes(secret), secret + ' leaked');
-console.log('PASS Points r6 consumer: real shared HTTP + real COS adapter with synthetic wx/COS boundaries; DTOs, pagination, states, errors, idempotency, private files, account isolation. Backend/device NOT_RUN.');
-
-
+const logged = JSON.stringify(logs); for (const secret of ['test-token', 'test-sts-secret', 'test-sts-token', '服务说明', 'https://private.invalid/signed']) assert.ok(!logged.includes(secret), secret + ' leaked');
+console.log('PASS service-hours-r1 consumer: pinned Contracts lock, real shared HTTP + real COS adapter with synthetic wx/COS boundaries; proposal/record/summary/assignment DTOs, cursor pagination, check-in/out idempotency, private files, account isolation. Backend/device NOT_RUN.');

@@ -4,23 +4,30 @@ import definePage from '../../../utils/definePage';
 import { chooseMessageFile } from '../../../utils/wx-promise';
 import { watchPersonBinding } from '../../../services/person-binding';
 import {
-  pointApplicationView,
   pointMaterialView,
   pointStatusTone,
   pointSubmissionView,
+  serviceCategoryLabel,
+  serviceOccurrenceText,
+  serviceProposalKindLabel,
+  serviceProposalView,
 } from '../../services/points-state';
 import { getCurrentIdentity, watchCurrentIdentity } from '../../../actions/current-user';
 import {
   getMyPointsEligibility,
   listMyPointAcceptingOrganizations,
+  listMyServiceAssignments,
+  listMyServiceRecords,
   fileDeclaration,
   pointsErrorMessage,
   type FileDeclaration,
   type AcceptingOrganization,
-  type PointApplication,
+  type ProposalKind,
+  type ServiceCategory,
+  type ServiceProposal,
 } from '../../services/points';
 import {
-  pointApplicationOperation,
+  serviceProposalOperation,
   pointFileUploadOperation,
 } from '../../services/points-operation';
 
@@ -31,6 +38,23 @@ interface Material {
   status: string;
   fileId: string;
   operation: ReturnType<typeof pointFileUploadOperation>;
+}
+interface SessionCandidate {
+  sessionId: string;
+  label: string;
+  organizationId: string;
+  category: ServiceCategory;
+  minutesHint: number | null;
+  state: 'ASSIGNED' | 'ABSENT';
+  hasIssue: boolean;
+}
+interface RecordCandidate {
+  recordId: string;
+  label: string;
+  organizationId: string;
+  category: ServiceCategory;
+  version: string;
+  minutesHint: number | null;
 }
 const formats: Partial<Record<string, Pick<FileDeclaration, 'kind' | 'contentType'>>> = {
   mp4: { kind: 'VIDEO', contentType: 'video/mp4' },
@@ -46,12 +70,14 @@ const formats: Partial<Record<string, Pick<FileDeclaration, 'kind' | 'contentTyp
   },
 };
 const reasons: Record<string, string> = {
-  NO_BINDING: '请先关联人员档案后再申请',
+  NO_BINDING: '请先关联人员档案后再提议',
   PERSON_UNAVAILABLE: '人员档案当前不可用，请联系管理员核实',
-  BUSINESS_STAGE_INELIGIBLE: '当前业务阶段不具备积分申请资格',
-  ACCOUNT_UNAVAILABLE: '当前账号不可申请',
+  BUSINESS_STAGE_INELIGIBLE: '当前业务阶段不具备时长提议资格',
+  ACCOUNT_UNAVAILABLE: '当前账号不可提议',
   NO_ACCEPTING_ORGANIZATION: '当前没有可受理的组织，请联系管理员核实',
 };
+const kinds: ProposalKind[] = ['MISSING_RECORD', 'ATTENDANCE_EXCEPTION', 'DURATION_CORRECTION'];
+const categories: ServiceCategory[] = ['VOLUNTEERING', 'DUTY_SERVICE'];
 
 definePage({
   _leaveGuard: null as ReturnType<typeof createLeaveGuard> | null,
@@ -62,7 +88,10 @@ definePage({
   _offBinding: null as (() => void) | null,
   _materials: [] as Material[],
   _fileSequence: 0,
-  _operation: null as ReturnType<typeof pointApplicationOperation> | null,
+  _sessionCandidates: [] as SessionCandidate[],
+  _sessionView: [] as SessionCandidate[],
+  _recordCandidates: [] as RecordCandidate[],
+  _operation: null as ReturnType<typeof serviceProposalOperation> | null,
   _businessSubscription: null as ReturnType<typeof createBusinessSubscription> | null,
   data: {
     loading: true,
@@ -71,13 +100,31 @@ definePage({
     notice: '',
     organizations: [] as AcceptingOrganization[],
     organizationIndex: -1,
-    title: '',
-    titleLength: 0,
-    titleError: '',
+    organizationLocked: false,
+    organizationError: '',
+    kinds: kinds.map(serviceProposalKindLabel),
+    kindIndex: 0,
+    targetMode: 'SESSION',
+    sessionOptions: [] as string[],
+    sessionIndex: -1,
+    sessionTruncated: false,
+    recordOptions: [] as string[],
+    recordIndex: -1,
+    recordTruncated: false,
+    offlineTitle: '',
+    offlineTitleLength: 0,
+    offlineTitleError: '',
+    offlineDate: '',
+    categories: categories.map(serviceCategoryLabel),
+    categoryIndex: -1,
+    categoryLocked: false,
+    categoryLabel: '',
+    targetError: '',
+    claimedMinutes: '',
+    minutesError: '',
     description: '',
     descriptionLength: 0,
     descriptionError: '',
-    organizationError: '',
     files: [] as { key: number; name: string; typeLabel: string; status: string }[],
     materialError: '',
     selecting: false,
@@ -85,7 +132,8 @@ definePage({
     locked: false,
     unknown: false,
     feedback: '',
-    result: null as PointApplication | null,
+    result: null as ServiceProposal | null,
+    resultKindLabel: '',
     resultStatusLabel: '',
     resultStatusTone: 'warning',
   },
@@ -99,14 +147,33 @@ definePage({
       ++this._generation;
       this._operation = null;
       this._materials = [];
+      this._sessionCandidates = [];
+      this._sessionView = [];
+      this._recordCandidates = [];
       this.setData({
-        title: '',
-        titleLength: 0,
-        titleError: '',
+        kindIndex: 0,
+        targetMode: 'SESSION',
+        sessionOptions: [],
+        sessionIndex: -1,
+        sessionTruncated: false,
+        recordOptions: [],
+        recordIndex: -1,
+        recordTruncated: false,
+        offlineTitle: '',
+        offlineTitleLength: 0,
+        offlineTitleError: '',
+        offlineDate: '',
+        categoryIndex: -1,
+        categoryLocked: false,
+        categoryLabel: '',
+        targetError: '',
+        claimedMinutes: '',
+        minutesError: '',
         description: '',
         descriptionLength: 0,
         descriptionError: '',
         organizationError: '',
+        organizationLocked: false,
         files: [],
         materialError: '',
         organizations: [],
@@ -117,9 +184,10 @@ definePage({
         submitting: false,
         selecting: false,
         result: null,
+        resultKindLabel: '',
         resultStatusLabel: '',
         resultStatusTone: 'warning',
-        feedback: '账号或人员绑定已变化，请重新查询申请资格',
+        feedback: '账号或人员绑定已变化，请重新查询提议资格',
       });
       void this.refresh();
     };
@@ -167,8 +235,44 @@ definePage({
         this.setData({ notice: reasons[eligibility.reason] });
         return;
       }
-      const organizations = await listMyPointAcceptingOrganizations();
+      const [organizations, assignments, records] = await Promise.all([
+        listMyPointAcceptingOrganizations(),
+        listMyServiceAssignments({ limit: 100 }),
+        listMyServiceRecords({ limit: 100 }),
+      ]);
       if (!this.current(generation)) return;
+      // Candidates are presentation only; the server re-verifies ownership, state and duplicates.
+      this._sessionCandidates = assignments.items
+        .filter(
+          (assignment) =>
+            assignment.item.status === 'ACTIVE' &&
+            assignment.session.status === 'ACTIVE' &&
+            (assignment.participation.state === 'ASSIGNED' ||
+              assignment.participation.state === 'ABSENT'),
+        )
+        .map((assignment) => ({
+          sessionId: assignment.session.sessionId,
+          label: `${assignment.item.title} · ${assignment.session.title}（${serviceOccurrenceText(assignment.session.occurrence)}）`,
+          organizationId: assignment.item.organizationId,
+          category: assignment.item.category,
+          minutesHint:
+            assignment.participation.candidateMinutes ??
+            (assignment.session.attendanceRule.mode === 'FIXED'
+              ? assignment.session.attendanceRule.minutes
+              : null),
+          state: assignment.participation.state as 'ASSIGNED' | 'ABSENT',
+          hasIssue: !!assignment.participation.attendanceIssue,
+        }));
+      this._recordCandidates = records.items
+        .filter((record) => record.state === 'EFFECTIVE')
+        .map((record) => ({
+          recordId: record.recordId,
+          label: `${record.itemTitle}（${serviceOccurrenceText(record.occurrence)} · ${record.minutes === undefined ? '—' : String(record.minutes)} 分钟）`,
+          organizationId: record.organizationId,
+          category: record.category,
+          version: record.version,
+          minutesHint: record.minutes ?? null,
+        }));
       const view = pointSubmissionView(eligibility, organizations);
       this.setData({
         eligible: view.showApply,
@@ -178,22 +282,127 @@ definePage({
           : organizations.items.length === 1
             ? 0
             : -1,
+        sessionTruncated: !!assignments.nextCursor,
+        recordOptions: this._recordCandidates.map((candidate) => candidate.label),
+        recordTruncated: !!records.nextCursor,
         notice: organizations.items.length ? '' : reasons.NO_ACCEPTING_ORGANIZATION,
       });
+      this.syncTarget();
     } catch (error) {
       if (this.current(generation)) this.setData({ error: pointsErrorMessage(error) });
     } finally {
       if (this.current(generation)) this.setData({ loading: false });
     }
   },
-  inputTitle(e: WechatMiniprogram.Input) {
+  // Derived facts: a SESSION/RECORD target fixes its original organization and category.
+  syncTarget() {
+    const kind = kinds[this.data.kindIndex];
+    this._sessionView =
+      kind === 'ATTENDANCE_EXCEPTION'
+        ? this._sessionCandidates.filter((candidate) => candidate.hasIssue)
+        : this._sessionCandidates;
+    const candidate =
+      kind === 'DURATION_CORRECTION'
+        ? this._recordCandidates[this.data.recordIndex]
+        : this.data.targetMode === 'SESSION' || kind === 'ATTENDANCE_EXCEPTION'
+          ? this._sessionView[this.data.sessionIndex]
+          : undefined;
+    this.setData({ sessionOptions: this._sessionView.map((item) => item.label) });
+    if (candidate) {
+      const organizationIndex = this.data.organizations.findIndex(
+        (item) => item.organizationId === candidate.organizationId,
+      );
+      this.setData({
+        categoryLocked: true,
+        categoryLabel: serviceCategoryLabel(candidate.category),
+        organizationLocked: true,
+        organizationIndex,
+        organizationError:
+          organizationIndex < 0 ? '目标原组织不在当前受理候选中，请改选其他目标或线下事项' : '',
+        claimedMinutes:
+          candidate.minutesHint !== null ? String(candidate.minutesHint) : this.data.claimedMinutes,
+        targetError: '',
+      });
+      return;
+    }
+    this.setData({
+      categoryLocked: false,
+      categoryLabel: '',
+      organizationLocked: false,
+      organizationError: '',
+      targetError: '',
+    });
+  },
+  chooseKind(e: WechatMiniprogram.TouchEvent) {
+    if (this.data.locked || this.data.submitting) return;
+    const index = Number(e.currentTarget.dataset.index);
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= kinds.length ||
+      index === this.data.kindIndex
+    )
+      return;
+    this.setData({
+      kindIndex: index,
+      sessionIndex: -1,
+      recordIndex: -1,
+      targetError: '',
+      minutesError: '',
+      feedback: '',
+    });
+    this.syncTarget();
+    this.syncLeaveGuard();
+  },
+  chooseTargetMode(e: WechatMiniprogram.TouchEvent) {
+    if (this.data.locked || this.data.submitting) return;
+    const mode = e.currentTarget.dataset.mode as unknown;
+    if (mode !== 'SESSION' && mode !== 'OFFLINE') return;
+    this.setData({ targetMode: mode, sessionIndex: -1, targetError: '', feedback: '' });
+    this.syncTarget();
+  },
+  chooseSession(e: WechatMiniprogram.PickerChange) {
+    if (this.data.locked || this.data.submitting) return;
+    const index = Number(e.detail.value);
+    if (Number.isInteger(index) && this._sessionView[index]) {
+      this.setData({ sessionIndex: index, feedback: '' });
+      this.syncTarget();
+    }
+  },
+  chooseRecord(e: WechatMiniprogram.PickerChange) {
+    if (this.data.locked || this.data.submitting) return;
+    const index = Number(e.detail.value);
+    if (Number.isInteger(index) && this._recordCandidates[index]) {
+      this.setData({ recordIndex: index, feedback: '' });
+      this.syncTarget();
+    }
+  },
+  inputOfflineTitle(e: WechatMiniprogram.Input) {
     if (!this.data.locked && !this.data.submitting) {
       this.setData({
-        title: e.detail.value,
-        titleLength: Array.from(e.detail.value).length,
-        titleError: '',
+        offlineTitle: e.detail.value,
+        offlineTitleLength: Array.from(e.detail.value).length,
+        offlineTitleError: '',
         feedback: '',
       });
+      this.syncLeaveGuard();
+    }
+  },
+  chooseOfflineDate(e: WechatMiniprogram.PickerChange) {
+    if (this.data.locked || this.data.submitting) return;
+    const value = String(e.detail.value);
+    if (/^\d{4}-\d\d-\d\d$/.test(value))
+      this.setData({ offlineDate: value, targetError: '', feedback: '' });
+  },
+  chooseCategory(e: WechatMiniprogram.PickerChange) {
+    if (this.data.locked || this.data.submitting || this.data.categoryLocked) return;
+    const index = Number(e.detail.value);
+    if (Number.isInteger(index) && categories[index])
+      this.setData({ categoryIndex: index, targetError: '', feedback: '' });
+  },
+  inputMinutes(e: WechatMiniprogram.Input) {
+    if (!this.data.locked && !this.data.submitting) {
+      this.setData({ claimedMinutes: e.detail.value, minutesError: '', feedback: '' });
       this.syncLeaveGuard();
     }
   },
@@ -209,14 +418,18 @@ definePage({
     }
   },
   chooseOrganization(e: WechatMiniprogram.PickerChange) {
-    if (this.data.locked || this.data.submitting) return;
+    if (this.data.locked || this.data.submitting || this.data.organizationLocked) return;
     const index = Number(e.detail.value);
     if (Number.isInteger(index) && this.data.organizations[index])
       this.setData({ organizationIndex: index, organizationError: '', feedback: '' });
   },
   syncLeaveGuard() {
     this._leaveGuard?.(
-      !!this.data.title || !!this.data.description || !!this._materials.length || this.data.unknown,
+      !!this.data.offlineTitle ||
+        !!this.data.claimedMinutes ||
+        !!this.data.description ||
+        !!this._materials.length ||
+        this.data.unknown,
     );
   },
   syncFiles() {
@@ -289,7 +502,7 @@ definePage({
     const result = this.data.result;
     if (result)
       void wx.redirectTo({
-        url: `/subpkg_user/pages/points-application/index?applicationId=${encodeURIComponent(result.applicationId)}`,
+        url: `/subpkg_user/pages/points-application/index?proposalId=${encodeURIComponent(result.proposalId)}`,
       });
   },
   async submit() {
@@ -297,26 +510,49 @@ definePage({
       return;
     if (!this._operation) {
       if (!this.data.eligible) return;
-      const titleError = !this.data.title.trim()
-        ? '请填写积分事项'
-        : Array.from(this.data.title).length > 120
-          ? '积分事项不能超过 120 字'
+      const kind = kinds[this.data.kindIndex];
+      const usesSession =
+        kind === 'ATTENDANCE_EXCEPTION' ||
+        (kind === 'MISSING_RECORD' && this.data.targetMode === 'SESSION');
+      const targetError = usesSession
+        ? this._sessionView[this.data.sessionIndex]
+          ? ''
+          : kind === 'ATTENDANCE_EXCEPTION'
+            ? '请选择本人有考勤异常的场次'
+            : '请选择本人已安排的场次'
+        : kind === 'DURATION_CORRECTION'
+          ? this._recordCandidates[this.data.recordIndex]
+            ? ''
+            : '请选择本人的有效时长记录'
+          : !this.data.offlineTitle.trim()
+            ? '请填写线下事项名称'
+            : Array.from(this.data.offlineTitle).length > 200
+              ? '线下事项不能超过 200 字'
+              : !this.data.offlineDate
+                ? '请选择服务发生日期'
+                : '';
+      const categoryError =
+        this.data.categoryLocked || categories[this.data.categoryIndex] ? '' : '请选择计分项目';
+      const minutes = Number(this.data.claimedMinutes);
+      const minutesError = !this.data.claimedMinutes.trim()
+        ? '请填写申报分钟数'
+        : !Number.isSafeInteger(minutes) || minutes < 1 || minutes > 2147483647
+          ? '分钟数须为 1～2147483647 的整数'
           : '';
       const descriptionError = !this.data.description.trim()
-        ? '请填写申请说明'
-        : Array.from(this.data.description).length > 10000
-          ? '申请说明不能超过 10000 字'
+        ? '请填写提议说明'
+        : Array.from(this.data.description).length > 2000
+          ? '提议说明不能超过 2000 字'
           : '';
       const organizationError = this.data.organizations[this.data.organizationIndex]
         ? ''
         : '请选择受理组织';
-      const materialError = this._materials.length ? '' : '请至少添加一份证明材料';
-      if (titleError || descriptionError || organizationError || materialError) {
+      if (targetError || categoryError || minutesError || descriptionError || organizationError) {
         this.setData({
-          titleError,
+          targetError: targetError || categoryError,
+          minutesError,
           descriptionError,
           organizationError,
-          materialError,
           feedback: '请填写标出的必填内容后再提交',
         });
         return;
@@ -326,10 +562,10 @@ definePage({
     this.setData({
       submitting: true,
       feedback: '',
-      titleError: '',
+      targetError: '',
+      minutesError: '',
       descriptionError: '',
       organizationError: '',
-      materialError: '',
     });
     if (
       !this._operation &&
@@ -358,11 +594,37 @@ definePage({
           material.status = '材料已就绪';
           this.syncFiles();
         }
-        this._operation = pointApplicationOperation({
-          title: this.data.title.trim(),
+        const kind = kinds[this.data.kindIndex];
+        const usesSession =
+          kind === 'ATTENDANCE_EXCEPTION' ||
+          (kind === 'MISSING_RECORD' && this.data.targetMode === 'SESSION');
+        const session = this._sessionView[this.data.sessionIndex];
+        const record = this._recordCandidates[this.data.recordIndex];
+        const target = usesSession
+          ? ({ kind: 'SESSION', sessionId: session.sessionId } as const)
+          : kind === 'DURATION_CORRECTION'
+            ? ({
+                kind: 'RECORD',
+                recordId: record.recordId,
+                expectedVersion: record.version,
+              } as const)
+            : ({
+                kind: 'OFFLINE',
+                title: this.data.offlineTitle.trim(),
+                date: this.data.offlineDate,
+              } as const);
+        const category = this.data.categoryLocked
+          ? usesSession
+            ? session.category
+            : record.category
+          : categories[this.data.categoryIndex];
+        this._operation = serviceProposalOperation({
+          organizationId: this.data.organizations[this.data.organizationIndex].organizationId,
+          category,
+          kind,
+          target,
+          claimedMinutes: Number(this.data.claimedMinutes),
           description: this.data.description.trim(),
-          acceptingOrganizationId:
-            this.data.organizations[this.data.organizationIndex].organizationId,
           fileIds: this._materials.map((f) => f.fileId),
         });
         this.setData({ locked: true });
@@ -371,7 +633,8 @@ definePage({
       if (!this.current(generation)) return;
       this.setData({
         result,
-        resultStatusLabel: pointApplicationView(result).statusLabel,
+        resultKindLabel: serviceProposalKindLabel(result.submission.kind),
+        resultStatusLabel: serviceProposalView(result).statusLabel,
         resultStatusTone: pointStatusTone(result.status),
         unknown: false,
         feedback: '',

@@ -1,0 +1,113 @@
+<page-navigation title="服务场次" surface="page" />
+<view class="points-page">
+  <load-state
+    wx:if="{{loading && !detail}}"
+    mode="loading"
+    title="正在读取场次详情"
+    description="正在同步本人安排与签到事实"
+    fill-viewport
+    viewport-offset="180"
+  />
+  <load-state
+    wx:elif="{{error && !detail}}"
+    mode="error"
+    title="暂时无法读取场次"
+    description="{{error}}"
+    action-text="重新查询"
+    bind:action="refresh"
+    fill-viewport
+    viewport-offset="180"
+  />
+
+  <block wx:elif="{{detail}}">
+    <view class="session-sheet">
+      <view class="session-sheet__heading">
+        <text class="session-sheet__category">{{detail.categoryLabel}} · {{detail.ruleLabel}}</text>
+        <text class="points-status points-status--{{detail.stateTone}}">{{detail.stateLabel}}</text>
+      </view>
+      <text class="session-sheet__title">{{detail.item.title}}</text>
+      <text class="session-sheet__session">{{detail.session.title}}</text>
+      <text class="session-sheet__occurrence">{{detail.occurrenceText}}</text>
+    </view>
+
+    <load-state wx:if="{{error}}" mode="error" variant="inline" description="{{error}}" action-text="重新查询" bind:action="refresh" />
+
+    <view wx:if="{{cancelled}}" class="points-notice points-notice--warning" role="alert">
+      <text class="points-notice__mark">!</text>
+      <view class="points-notice__body">
+        <text class="points-notice__text">事项或场次已取消，新的安排、签到与首次认定已停止；已认定分钟仍有效。</text>
+      </view>
+    </view>
+
+    <view class="points-section">
+      <view class="points-section__heading">
+        <view class="points-section__heading-copy">
+          <text class="points-section__title">出席方式</text>
+          <text class="points-section__description">{{detail.windowText}}</text>
+        </view>
+      </view>
+      <view class="points-surface attendance-sheet">
+        <block wx:if="{{detail.session.attendanceRule.mode === 'CHECK_IN_OUT'}}">
+          <view class="attendance-facts">
+            <view class="attendance-fact">
+              <text class="attendance-fact__label">签到</text>
+              <text class="attendance-fact__value">{{detail.checkInText || '未记录'}}</text>
+            </view>
+            <view class="attendance-fact">
+              <text class="attendance-fact__label">签退</text>
+              <text class="attendance-fact__value">{{detail.checkOutText || '未记录'}}</text>
+            </view>
+            <view wx:if="{{detail.candidateText}}" class="attendance-fact">
+              <text class="attendance-fact__label">候选分钟</text>
+              <text class="attendance-fact__value">{{detail.candidateText}}</text>
+            </view>
+          </view>
+          <text wx:if="{{windowHint}}" class="attendance-hint">{{windowHint}}</text>
+          <view class="attendance-actions">
+            <button
+              class="points-button points-button--primary attendance-actions__button"
+              bindtap="checkIn"
+              loading="{{busyIn}}"
+              disabled="{{busyIn || busyOut || loading || !canCheckIn}}"
+              hover-class="points-button--hover"
+            >{{unknownIn ? '查询并恢复签到' : busyIn ? '正在记录…' : detail.checkInText ? '已签到' : '签到'}}</button>
+            <button
+              class="points-button points-button--secondary attendance-actions__button"
+              bindtap="checkOut"
+              loading="{{busyOut}}"
+              disabled="{{busyIn || busyOut || loading || !canCheckOut}}"
+              hover-class="points-button--hover"
+            >{{unknownOut ? '查询并恢复签退' : busyOut ? '正在记录…' : detail.checkOutText ? '已签退' : '签退'}}</button>
+          </view>
+          <text class="attendance-note">时间以服务端接受时刻为准，每种事件至多记录一次；签到签退不直接产生积分。</text>
+        </block>
+        <block wx:else>
+          <text class="attendance-note">{{detail.session.attendanceRule.mode === 'FIXED' ? '本场次由管理员核实出席后按预设分钟认定，本人无需签到。' : '本场次由管理员核实后登记实际分钟，本人无需签到。'}}</text>
+        </block>
+        <view wx:if="{{detail.issueLabel}}" class="attendance-issue">
+          <text class="attendance-issue__label">考勤异常：{{detail.issueLabel}}</text>
+          <navigator class="points-button points-button--plain points-button--compact" url="/subpkg_user/pages/points-apply/index" hover-class="points-button--hover">发起异常核实提议</navigator>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{feedback}}" class="points-notice {{unknownIn || unknownOut ? 'points-notice--warning' : 'points-notice--success'}}" role="status">
+      <text class="points-notice__mark">{{unknownIn || unknownOut ? '!' : '✓'}}</text>
+      <view class="points-notice__body"><text class="points-notice__text">{{feedback}}</text></view>
+    </view>
+
+    <navigator wx:if="{{recordUrl}}" class="record-link" url="{{recordUrl}}" hover-class="record-link--hover">
+      <view class="record-link__copy">
+        <text class="record-link__title">查看时长认定历史</text>
+        <text class="record-link__description">首次认定、更正与撤销记录</text>
+      </view>
+      <ui-icon name="chevron-right" size="sm" />
+    </navigator>
+
+    <view class="detail-utilities">
+      <navigator class="points-button points-button--plain points-button--compact" hover-class="points-button--hover" url="/subpkg_user/pages/service-assignments/index">全部安排</navigator>
+      <navigator class="points-button points-button--plain points-button--compact" hover-class="points-button--hover" url="/subpkg_user/pages/person-points/index">积分账簿</navigator>
+    </view>
+    <button class="points-text-button detail-refresh" bindtap="refresh" disabled="{{loading || busyIn || busyOut}}">刷新场次状态</button>
+  </block>
+</view>

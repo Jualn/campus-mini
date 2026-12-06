@@ -216,6 +216,8 @@ for (const route of [
   'subpkg_user/pages/points-apply/index',
   'subpkg_user/pages/points-applications/index',
   'subpkg_user/pages/points-application/index',
+  'subpkg_user/pages/service-assignments/index',
+  'subpkg_user/pages/service-assignment/index',
   'subpkg_community/pages/my-community/list',
 ]) {
   const config = JSON.parse(fs.readFileSync(path.join(root, route + '.json')));

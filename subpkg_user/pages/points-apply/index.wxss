@@ -300,6 +300,59 @@
   background: #fafbfd;
 }
 
+.picker-control > text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.picker-control--readonly {
+  border-color: rgba(196, 59, 74, 0.14);
+  background: var(--color-brand-red-tint);
+}
+
+.kind-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+
+.kind-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 76rpx;
+  padding: 10rpx 22rpx;
+  border: 1rpx solid var(--color-border);
+  border-radius: 12rpx;
+  font-size: var(--font-sm);
+  font-weight: var(--weight-medium);
+  line-height: 1.3;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-card);
+  transition:
+    color var(--transition-fast),
+    background-color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.kind-chip--active {
+  color: var(--color-brand-red-deep);
+  border-color: rgba(196, 59, 74, 0.36);
+  font-weight: var(--weight-semibold);
+  background: var(--color-brand-red-light);
+}
+
+.kind-chip--hover {
+  opacity: 0.8;
+  transform: scale(0.97);
+}
+
+.kind-chip[disabled] {
+  opacity: 0.46;
+}
+
 .materials-sheet {
   padding-top: 24rpx;
   padding-bottom: 24rpx;
@@ -476,7 +529,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .add-material {
+  .add-material,
+  .kind-chip {
     transition: none;
   }
 }

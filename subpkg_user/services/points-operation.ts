@@ -1,21 +1,25 @@
 import { uploadCosFile, type CosUploadProgress } from '../../utils/cos';
 import { isHttpError, isNetworkError } from '../../utils/error';
 import {
-  applicationBody,
-  closeMyPointApplication,
-  pointCloseBody,
-  createPointApplication,
+  proposalBody,
+  proposalCloseBody,
+  closeMyServiceProposal,
+  createServiceProposal,
   createPointFileUploadCredentials,
   fileDeclaration,
-  getMyPointApplication,
+  getMyServiceProposal,
+  getMyServiceAssignment,
+  checkInMyService,
+  checkOutMyService,
   getMyPointFile,
   newPointKey,
   pointId,
   pointSession,
   registerPointFile,
-  type ApplicationCreate,
+  type ProposalCreate,
   type FileDeclaration,
-  type PointApplication,
+  type ServiceProposal,
+  type ServiceMyAssignment,
   type PointFile,
   type PointFileCredentials,
 } from './points';
@@ -30,31 +34,31 @@ function uncertain(error: unknown): boolean {
   );
 }
 
-// Closing is a separate intent from a new application. It never transfers/deletes materials.
-export function pointCloseOperation(applicationId: string, input: { reason: string }) {
-  const id = pointId(applicationId),
-    body = pointCloseBody(input),
+// Closing is a separate intent from a new proposal. It never transfers/deletes materials.
+export function serviceProposalCloseOperation(proposalId: string, input: { reason: string }) {
+  const id = pointId(proposalId),
+    body = proposalCloseBody(input),
     key = newPointKey(),
     session = pointSession();
   let attempted = false;
   let state: OperationState = 'READY';
-  let running: Promise<PointApplication> | undefined;
+  let running: Promise<ServiceProposal> | undefined;
   const run = async () => {
     session();
-    if (state === 'REJECTED') throw new Error('申请不能结束，请重新查询状态');
+    if (state === 'REJECTED') throw new Error('提议不能结束，请重新查询状态');
     state = 'SUBMITTING';
     try {
       // The target is already known: query before retrying an unknown mutation.
       if (attempted) {
-        const current = await getMyPointApplication(id);
+        const current = await getMyServiceProposal(id);
         session();
         if (current.status !== 'PENDING') {
           state = 'CONFIRMED';
-          return current; // An approval winning the race is not a successful close.
+          return current; // A review winning the race is not a successful close.
         }
       }
       attempted = true;
-      const current = await closeMyPointApplication(id, body, key);
+      const current = await closeMyServiceProposal(id, body, key);
       session();
       state = 'CONFIRMED';
       return current;
@@ -69,7 +73,7 @@ export function pointCloseOperation(applicationId: string, input: { reason: stri
     get state() {
       return state;
     },
-    submit(): Promise<PointApplication> {
+    submit(): Promise<ServiceProposal> {
       if (running) return running;
       running = run();
       return running;
@@ -78,24 +82,24 @@ export function pointCloseOperation(applicationId: string, input: { reason: stri
 }
 
 // Keep this handle for the entire logical intent, including unknown outcomes and navigation.
-// It holds an immutable body/key. Creating another handle means an explicit NEW application.
-// No title/list heuristic can identify a lost POST response: V1 has no lookup-by-key API.
-export function pointApplicationOperation(input: ApplicationCreate) {
-  const body = applicationBody(input),
+// It holds an immutable body/key. Creating another handle means an explicit NEW proposal.
+// No description/list heuristic can identify a lost POST response: there is no lookup-by-key API.
+export function serviceProposalOperation(input: ProposalCreate) {
+  const body = proposalBody(input),
     key = newPointKey(),
     session = pointSession();
   let state: OperationState = 'READY';
-  let known: PointApplication | undefined;
-  let running: Promise<PointApplication> | undefined;
+  let known: ServiceProposal | undefined;
+  let running: Promise<ServiceProposal> | undefined;
   const run = async () => {
     session();
-    if (state === 'REJECTED') throw new Error('本次提交未被接受，请修正后明确发起新申请');
+    if (state === 'REJECTED') throw new Error('本次提交未被接受，请修正后明确发起新提议');
     state = 'SUBMITTING';
     try {
       // Once the resource identity is known, always query current state instead of replaying a stale PENDING.
       const result = known
-        ? await getMyPointApplication(known.applicationId)
-        : await createPointApplication(body, key);
+        ? await getMyServiceProposal(known.proposalId)
+        : await createServiceProposal(body, key);
       session();
       known = result;
       state = 'CONFIRMED';
@@ -111,10 +115,60 @@ export function pointApplicationOperation(input: ApplicationCreate) {
     get state() {
       return state;
     },
-    get applicationId() {
-      return known?.applicationId;
+    get proposalId() {
+      return known?.proposalId;
     },
-    submit(): Promise<PointApplication> {
+    submit(): Promise<ServiceProposal> {
+      if (running) return running;
+      running = run();
+      return running;
+    },
+  };
+}
+
+// One check-in/check-out intent per event. The server accepts each event at most once and
+// replays the original event for the same key; retries first read the current assignment so a
+// recorded event is confirmed from facts, never by resending a replacement time.
+export function serviceAttendanceOperation(sessionId: string, event: 'check-in' | 'check-out') {
+  const id = pointId(sessionId),
+    key = newPointKey(),
+    session = pointSession();
+  let attempted = false;
+  let state: OperationState = 'READY';
+  let running: Promise<ServiceMyAssignment> | undefined;
+  const recorded = (value: ServiceMyAssignment) =>
+    event === 'check-in' ? !!value.participation.checkInAt : !!value.participation.checkOutAt;
+  const run = async () => {
+    session();
+    if (state === 'REJECTED') throw new Error('本次签到签退未被接受，请重新查询场次状态');
+    state = 'SUBMITTING';
+    try {
+      if (attempted) {
+        const current = await getMyServiceAssignment(id);
+        session();
+        if (recorded(current)) {
+          state = 'CONFIRMED';
+          return current;
+        }
+      }
+      attempted = true;
+      const current =
+        event === 'check-in' ? await checkInMyService(id, key) : await checkOutMyService(id, key);
+      session();
+      state = 'CONFIRMED';
+      return current;
+    } catch (error) {
+      state = uncertain(error) ? 'UNKNOWN' : 'REJECTED';
+      throw error;
+    } finally {
+      running = undefined;
+    }
+  };
+  return {
+    get state() {
+      return state;
+    },
+    submit(): Promise<ServiceMyAssignment> {
       if (running) return running;
       running = run();
       return running;
@@ -139,7 +193,7 @@ export function pointFileUploadOperation(input: FileDeclaration, filePath: strin
   let running: Promise<PointFile> | undefined;
   const validateRegistration = (result: PointFile) => {
     if (
-      result.applicationId ||
+      result.proposalId ||
       !result.unboundExpiresAt ||
       result.fileName !== declaration.fileName ||
       result.kind !== declaration.kind ||

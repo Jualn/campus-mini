@@ -256,6 +256,11 @@ export interface ActivityRegistrationDTO {
   canCancel: boolean;
 }
 
+// service-hours-r1: RESTRICTED 报名资格只判断人员范围；窗口、表单、容量及活动状态另行裁决。
+export type ActivityRegistrationEligibilityDTO =
+  | { status: 'ALLOWED'; reason?: never }
+  | { status: 'DENIED'; reason: 'NOT_IN_AUDIENCE' | 'PERSON_BINDING_REQUIRED' };
+
 export interface RegisteredActivitySummary {
   activityId: string;
   title: string;

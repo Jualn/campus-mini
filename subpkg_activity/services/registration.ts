@@ -4,6 +4,7 @@ import { eventApi } from './event-api';
 import type {
   ActivityDetailDTO,
   ActivityRegistrationDTO,
+  ActivityRegistrationEligibilityDTO,
   ContractRegistrationField,
   RegistrationAnswerDTO,
   WriteRegistrationRequestDTO,
@@ -110,6 +111,28 @@ function toMine(raw: ActivityRegistrationDTO, etag: string): MyRegistration {
 
 export async function readRegistrationForm(id: string): Promise<RegistrationForm> {
   return toForm(await eventApi.activities.detail(id));
+}
+
+// Presentation pre-check only; the server re-verifies RESTRICTED admission before occupying a slot.
+// 404 means the activity does not expose platform registration eligibility.
+export async function readRegistrationEligibility(
+  id: string,
+): Promise<ActivityRegistrationEligibilityDTO | null> {
+  try {
+    const { data } = await eventApi.activities.registrationEligibility(id);
+    // Validate the wire shape fail-closed even though the transport is typed.
+    const raw = data as { status?: unknown; reason?: unknown };
+    if (raw.status === 'ALLOWED') return { status: 'ALLOWED' };
+    if (
+      raw.status === 'DENIED' &&
+      (raw.reason === 'NOT_IN_AUDIENCE' || raw.reason === 'PERSON_BINDING_REQUIRED')
+    )
+      return { status: 'DENIED', reason: raw.reason };
+    throw new Error('报名资格响应异常，请重新查询');
+  } catch (error) {
+    if (isHttpError(error) && error.statusCode === 404) return null;
+    throw error;
+  }
 }
 
 export async function readMyRegistration(id: string): Promise<MyRegistration | null> {

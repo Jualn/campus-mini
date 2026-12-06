@@ -21,7 +21,7 @@ const fixture = [
   permission,
   unavailableReasons: reasons ? reasons.split(', ') : [],
 }));
-assert.equal(fixture.length, 99, 'fixtures track the accepted complete canonical example');
+assert.equal(fixture.length, 93, 'fixtures track the accepted complete canonical example');
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const categories = [...new Set(fixture.map((item) => item.category))];
 const channels = ['IN_APP', 'WECHAT_MINI_PROGRAM', 'WECHAT_OFFICIAL_ACCOUNT'];
@@ -378,5 +378,5 @@ assert.doesNotMatch(
   /BG9O2XEY|TEST_SUBSCRIBE_TEMPLATE/,
 );
 console.log(
-  'PASS formal notification settings: complete 27/99, independent preferences, authenticated catalog, safe batches, result labels, settings recovery and stale session guards. Mock wx only; no provider delivery.',
+  'PASS formal notification settings: complete 27/93, independent preferences, authenticated catalog, safe batches, result labels, settings recovery and stale session guards. Mock wx only; no provider delivery.',
 );

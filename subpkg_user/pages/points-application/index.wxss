@@ -388,6 +388,13 @@
   padding-left: 16rpx;
 }
 
+.materials-empty {
+  padding: 18rpx 0;
+  font-size: var(--font-sm);
+  line-height: 1.65;
+  color: var(--color-text-tertiary);
+}
+
 .materials-privacy {
   display: flex;
   align-items: flex-start;

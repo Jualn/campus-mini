@@ -45,7 +45,9 @@
         "pages/person-points/index",
         "pages/points-apply/index",
         "pages/points-applications/index",
-        "pages/points-application/index"
+        "pages/points-application/index",
+        "pages/service-assignments/index",
+        "pages/service-assignment/index"
       ]
     },
     {

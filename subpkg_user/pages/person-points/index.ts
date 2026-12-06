@@ -3,44 +3,76 @@ import definePage from '../../../utils/definePage';
 import { getMyPersonBinding, watchPersonBinding } from '../../../services/person-binding';
 import { getCurrentIdentity, watchCurrentIdentity } from '../../../actions/current-user';
 import {
-  getMyPointSummary,
-  listMyPointLedger,
+  getMyServicePointsSummary,
+  getMyServiceRecordHistory,
+  listMyServiceRecords,
   pointsErrorMessage,
   pointId,
-  type PointSummary,
-  type PointLedger,
+  type ServiceCategory,
+  type ServiceMySummary,
+  type ServiceRecord,
+  type ServiceRecordRevision,
 } from '../../services/points';
-import { pointTimeText } from '../../services/points-state';
+import {
+  pointTimeText,
+  serviceCategoryLabel,
+  serviceOccurrenceText,
+  serviceRevisionActionLabel,
+} from '../../services/points-state';
 
-type SummaryView = PointSummary & { evaluatedAtText: string };
-type LedgerRow = PointLedger & {
-  kindLabel: string;
-  deltaText: string;
-  direction: 'credit' | 'debit';
-  createdAtText: string;
+type SummaryView = ServiceMySummary & { evaluatedAtText: string; partialHint: string };
+type RecordRow = ServiceRecord & {
+  categoryLabel: string;
+  occurrenceText: string;
+  minutesText: string;
+  stateLabel: string;
+  stateTone: string;
+  recognizedAtText: string;
 };
+type RevisionRow = ServiceRecordRevision & {
+  actionLabel: string;
+  minutesText: string;
+  actedAtText: string;
+};
+interface HistoryView {
+  record: RecordRow;
+  revisions: RevisionRow[];
+}
 
-function ledgerRow(item: PointLedger): LedgerRow {
+function recordRow(item: ServiceRecord): RecordRow {
   return {
     ...item,
-    kindLabel:
-      item.kind === 'GRANT'
-        ? '原审核核发'
-        : item.kind === 'CORRECTION_GRANT'
-          ? '纠错核发'
-          : '积分冲正',
-    deltaText: `${item.pointsDelta > 0 ? '+' : ''}${String(item.pointsDelta)}`,
-    direction: item.pointsDelta >= 0 ? 'credit' : 'debit',
-    createdAtText: pointTimeText(item.createdAt),
+    categoryLabel: serviceCategoryLabel(item.category),
+    occurrenceText: serviceOccurrenceText(item.occurrence),
+    minutesText: item.minutes === undefined ? '—' : String(item.minutes),
+    stateLabel: item.state === 'EFFECTIVE' ? '有效' : '已撤销',
+    stateTone: item.state === 'EFFECTIVE' ? 'success' : 'muted',
+    recognizedAtText: pointTimeText(item.recognizedAt),
   };
 }
+
+function revisionRow(item: ServiceRecordRevision): RevisionRow {
+  return {
+    ...item,
+    actionLabel: serviceRevisionActionLabel(item.action),
+    minutesText: item.minutes === undefined ? '' : String(item.minutes),
+    actedAtText: pointTimeText(item.actedAt),
+  };
+}
+
+const filters: { label: string; category?: ServiceCategory }[] = [
+  { label: '全部' },
+  { label: '志愿服务', category: 'VOLUNTEERING' },
+  { label: '办公室值班', category: 'DUTY_SERVICE' },
+];
 
 definePage({
   _generation: 0,
   _visible: false,
   _owner: '',
-  _applicationId: '',
+  _recordId: '',
   _validQuery: true,
+  _cursor: null as string | null,
   _off: null as (() => void) | null,
   _offBinding: null as (() => void) | null,
   data: {
@@ -49,27 +81,31 @@ definePage({
     moreError: '',
     state: 'loading',
     summary: null as SummaryView | null,
-    ledger: [] as LedgerRow[],
-    page: 0,
+    records: [] as RecordRow[],
     hasMore: false,
-    applicationId: '',
+    filter: 0,
+    filters: filters.map((f) => f.label),
+    recordId: '',
+    history: null as HistoryView | null,
   },
   onLoad(query: Record<string, string | undefined> = {}) {
-    if (query.applicationId !== undefined) {
+    if (query.recordId !== undefined) {
       try {
-        this._applicationId = pointId(query.applicationId);
-        this.setData({ applicationId: this._applicationId });
+        this._recordId = pointId(query.recordId);
+        this.setData({ recordId: this._recordId });
       } catch {
-        this.setData({ state: 'error', error: '申请标识无效，请从申请详情重新进入' });
+        this.setData({ state: 'error', error: '记录标识无效，请从时长记录重新进入' });
         this._validQuery = false;
       }
     }
     this._owner = getCurrentIdentity().id;
     const reset = () => {
       ++this._generation;
+      this._cursor = null;
       this.setData({
         summary: null,
-        ledger: [],
+        records: [],
+        history: null,
         hasMore: false,
         state: 'loading',
         error: '',
@@ -92,7 +128,8 @@ definePage({
   onHide() {
     this._visible = false;
     ++this._generation;
-    this.setData({ summary: null, ledger: [], state: 'loading' });
+    this._cursor = null;
+    this.setData({ summary: null, records: [], history: null, state: 'loading' });
   },
   onUnload() {
     this._visible = false;
@@ -101,10 +138,10 @@ definePage({
     this._offBinding?.();
   },
   async refresh() {
-    await this.load(1);
+    await this.load(true);
   },
   async more() {
-    if (!this.data.loading && this.data.hasMore) await this.load(Number(this.data.page) + 1);
+    if (!this.data.loading && this.data.hasMore) await this.load(false);
   },
   async onPullDownRefresh() {
     try {
@@ -113,13 +150,37 @@ definePage({
       void wx.stopPullDownRefresh();
     }
   },
-  async load(page: number) {
+  selectFilter(e: WechatMiniprogram.TouchEvent) {
+    const index = Number(e.currentTarget.dataset.index);
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= filters.length ||
+      index === this.data.filter ||
+      this._recordId
+    )
+      return;
+    this.setData({ filter: index, records: [], hasMore: false, error: '', moreError: '' });
+    this._cursor = null;
+    void this.refresh();
+  },
+  openRecord(e: WechatMiniprogram.TouchEvent) {
+    const id = e.currentTarget.dataset.id as unknown;
+    if (typeof id !== 'string' || !this.data.records.some((row) => row.recordId === id)) return;
+    void wx.navigateTo({
+      url: `/subpkg_user/pages/person-points/index?recordId=${encodeURIComponent(id)}`,
+    });
+  },
+  async load(reset: boolean) {
     if (!this._validQuery) return;
     const generation = ++this._generation;
+    const category = filters[this.data.filter].category;
     this.setData({
       loading: true,
-      ...(page === 1 ? { error: '', moreError: '' } : { moreError: '' }),
-      ...(page === 1 && !this.data.ledger.length && !this.data.summary ? { state: 'loading' } : {}),
+      ...(reset ? { error: '', moreError: '' } : { moreError: '' }),
+      ...(reset && !this.data.records.length && !this.data.summary && !this.data.history
+        ? { state: 'loading' }
+        : {}),
     });
     try {
       const binding = await getMyPersonBinding();
@@ -128,40 +189,63 @@ definePage({
         this.setData({
           state: binding.state === 'UNBOUND' ? 'unbound' : 'unavailable',
           summary: null,
-          ledger: [],
+          records: [],
+          history: null,
         });
         return;
       }
-      const [summary, ledger] = await Promise.all([
-        this._applicationId ? Promise.resolve(null) : getMyPointSummary(),
-        listMyPointLedger({
-          page,
-          pageSize: 20,
-          ...(this._applicationId ? { applicationId: this._applicationId } : {}),
+      if (this._recordId) {
+        const history = await getMyServiceRecordHistory(this._recordId);
+        if (generation !== this._generation) return;
+        this.setData({
+          state: 'bound',
+          history: {
+            record: recordRow(history.record),
+            revisions: history.revisions.map(revisionRow),
+          },
+        });
+        return;
+      }
+      const [summary, records] = await Promise.all([
+        reset || !this.data.summary ? getMyServicePointsSummary() : Promise.resolve(null),
+        listMyServiceRecords({
+          limit: 20,
+          ...(reset ? {} : this._cursor ? { cursor: this._cursor } : {}),
+          ...(category ? { category } : {}),
         }),
       ]);
       if (generation !== this._generation) return;
-      const rows = ledger.items.map(ledgerRow);
+      const rows = records.items.map(recordRow);
+      this._cursor = records.nextCursor;
       this.setData({
         state: 'bound',
-        summary: summary
-          ? { ...summary, evaluatedAtText: pointTimeText(summary.evaluatedAt) }
-          : null,
-        ledger: page === 1 ? rows : [...this.data.ledger, ...rows],
-        page,
-        hasMore: page * ledger.pageSize < ledger.totalItems,
+        ...(summary
+          ? {
+              summary: {
+                ...summary,
+                evaluatedAtText: pointTimeText(summary.evaluatedAt),
+                partialHint: summary.excludedPartialPeriodCount
+                  ? `有 ${String(summary.excludedPartialPeriodCount)} 条日期不详记录与查询期间部分相交，未计入合计；可在明细中核对`
+                  : '',
+              },
+            }
+          : {}),
+        records: reset ? rows : [...this.data.records, ...rows],
+        hasMore: !!records.nextCursor,
       });
     } catch (error) {
       if (generation === this._generation)
         this.setData({
-          state: this.data.ledger.length || this.data.summary ? 'bound' : 'error',
-          ...(page === 1
+          state:
+            this.data.records.length || this.data.summary || this.data.history ? 'bound' : 'error',
+          ...(reset
             ? { error: pointsErrorMessage(error) }
             : { moreError: pointsErrorMessage(error) }),
           ...(isReadAccessError(error)
             ? {
                 summary: null,
-                ledger: [],
+                records: [],
+                history: null,
                 hasMore: false,
                 state: 'error',
                 error: pointsErrorMessage(error),

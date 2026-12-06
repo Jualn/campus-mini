@@ -2,14 +2,20 @@ import { isReadAccessError } from '../../../utils/error';
 import definePage from '../../../utils/definePage';
 import { watchPersonBinding } from '../../../services/person-binding';
 import {
-  listMyPointApplications,
+  listMyServiceProposals,
   pointsErrorMessage,
-  type ApplicationStatus,
-  type PointApplication,
+  type ProposalStatus,
+  type ServiceProposal,
 } from '../../services/points';
-import { pointApplicationView, pointStatusTone, pointTimeText } from '../../services/points-state';
+import {
+  serviceProposalView,
+  serviceProposalKindLabel,
+  serviceCategoryLabel,
+  pointStatusTone,
+  pointTimeText,
+} from '../../services/points-state';
 
-const filters: { label: string; status?: ApplicationStatus }[] = [
+const filters: { label: string; status?: ProposalStatus }[] = [
   { label: '全部' },
   { label: '待审核', status: 'PENDING' },
   { label: '已通过', status: 'APPROVED' },
@@ -19,18 +25,20 @@ const filters: { label: string; status?: ApplicationStatus }[] = [
 definePage({
   _generation: 0,
   _visible: false,
+  _cursor: null as string | null,
   _off: null as (() => void) | null,
   data: {
     loading: false,
     error: '',
     moreError: '',
-    rows: [] as (PointApplication & {
+    rows: [] as (ServiceProposal & {
+      kindLabel: string;
+      categoryLabel: string;
       statusLabel: string;
       statusTone: string;
-      createdAtText: string;
+      submittedAtText: string;
+      decidedAtText: string;
     })[],
-    page: 0,
-    totalItems: 0,
     hasMore: false,
     filter: 0,
     filters: filters.map((f) => f.label),
@@ -39,10 +47,9 @@ definePage({
     // The binding boundary also invalidates on logout/account change.
     this._off = watchPersonBinding(() => {
       ++this._generation;
+      this._cursor = null;
       this.setData({
         rows: [],
-        page: 0,
-        totalItems: 0,
         hasMore: false,
         error: '',
         moreError: '',
@@ -58,7 +65,8 @@ definePage({
   onHide() {
     this._visible = false;
     ++this._generation;
-    this.setData({ rows: [], totalItems: 0, hasMore: false, loading: false });
+    this._cursor = null;
+    this.setData({ rows: [], hasMore: false, loading: false });
   },
   onUnload() {
     this._visible = false;
@@ -69,10 +77,10 @@ definePage({
     return this._visible && generation === this._generation;
   },
   async refresh() {
-    await this.load(1);
+    await this.load(true);
   },
   async more() {
-    if (!this.data.loading && this.data.hasMore) await this.load(Number(this.data.page) + 1);
+    if (!this.data.loading && this.data.hasMore) await this.load(false);
   },
   async onPullDownRefresh() {
     try {
@@ -95,18 +103,17 @@ definePage({
       index === this.data.filter
     )
       return;
+    this._cursor = null;
     this.setData({
       filter: index,
       rows: [],
-      page: 0,
-      totalItems: 0,
       hasMore: false,
       error: '',
       moreError: '',
     });
     void this.refresh();
   },
-  async load(page: number) {
+  async load(reset: boolean) {
     const generation = ++this._generation,
       status = filters[this.data.filter].status;
     this.setData({
@@ -115,33 +122,35 @@ definePage({
       moreError: '',
     });
     try {
-      const result = await listMyPointApplications({
-        page,
-        pageSize: 20,
+      const result = await listMyServiceProposals({
+        limit: 20,
+        ...(reset ? {} : this._cursor ? { cursor: this._cursor } : {}),
         ...(status ? { status } : {}),
       });
       if (!this.current(generation)) return;
-      const combined = page === 1 ? result.items : [...this.data.rows, ...result.items];
-      const unique = new Map(combined.map((item) => [item.applicationId, item]));
+      const combined = reset ? result.items : [...this.data.rows, ...result.items];
+      const unique = new Map(combined.map((item) => [item.proposalId, item]));
+      this._cursor = result.nextCursor;
       this.setData({
         rows: Array.from(unique.values()).map((item) => ({
           ...item,
-          statusLabel: pointApplicationView(item).statusLabel,
+          kindLabel: serviceProposalKindLabel(item.submission.kind),
+          categoryLabel: serviceCategoryLabel(item.submission.category),
+          statusLabel: serviceProposalView(item).statusLabel,
           statusTone: pointStatusTone(item.status),
-          createdAtText: pointTimeText(item.createdAt),
+          submittedAtText: pointTimeText(item.submittedAt),
+          decidedAtText: pointTimeText(item.resolution?.decidedAt),
         })),
-        page,
-        totalItems: result.totalItems,
-        hasMore: result.page * result.pageSize < result.totalItems,
+        hasMore: !!result.nextCursor,
       });
     } catch (error) {
-      if (this.current(generation) && isReadAccessError(error))
-        this.setData({ rows: [], page: 0, totalItems: 0, hasMore: false });
+      if (this.current(generation) && isReadAccessError(error)) {
+        this._cursor = null;
+        this.setData({ rows: [], hasMore: false });
+      }
       if (this.current(generation))
         this.setData(
-          page === 1
-            ? { error: pointsErrorMessage(error) }
-            : { moreError: pointsErrorMessage(error) },
+          reset ? { error: pointsErrorMessage(error) } : { moreError: pointsErrorMessage(error) },
         );
     } finally {
       if (this.current(generation)) this.setData({ loading: false });
@@ -149,9 +158,9 @@ definePage({
   },
   open(e: WechatMiniprogram.TouchEvent) {
     const id = e.currentTarget.dataset.id as unknown;
-    if (typeof id !== 'string' || !this.data.rows.some((row) => row.applicationId === id)) return;
+    if (typeof id !== 'string' || !this.data.rows.some((row) => row.proposalId === id)) return;
     void wx.navigateTo({
-      url: `/subpkg_user/pages/points-application/index?applicationId=${encodeURIComponent(id)}`,
+      url: `/subpkg_user/pages/points-application/index?proposalId=${encodeURIComponent(id)}`,
     });
   },
 });

@@ -58,12 +58,7 @@ const TYPES: Record<NotificationCategory, string[]> = {
     'LEARNING_TASK_CANCELLED',
     'LEARNING_TASK_ASSIGNMENT_REVOKED',
   ],
-  POINTS: [
-    'POINT_APPLICATION_APPROVED',
-    'POINT_APPLICATION_REJECTED',
-    'POINT_GRANT_REVERSED',
-    'POINT_GRANT_CORRECTED',
-  ],
+  POINTS: ['SERVICE_PROPOSAL_APPROVED', 'SERVICE_PROPOSAL_REJECTED'],
 };
 export interface NotificationPreferenceRow {
   key: string;

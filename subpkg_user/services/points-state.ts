@@ -1,9 +1,14 @@
 import type {
   AcceptingOrganizations,
-  ApplicationStatus,
-  PointApplication,
+  AttendanceIssue,
+  ParticipantState,
   PointEligibility,
   PointFile,
+  ProposalKind,
+  ProposalStatus,
+  ServiceCategory,
+  ServiceOccurrence,
+  ServiceProposal,
 } from './points';
 
 // Legacy name: these flags describe available client flows, not remote Provider readiness.
@@ -13,7 +18,7 @@ export const pointsProvider: Readonly<{ submissionReady: boolean; closeReady: bo
   closeReady: true,
 };
 
-export function pointStatusTone(status: ApplicationStatus) {
+export function pointStatusTone(status: ProposalStatus) {
   return {
     PENDING: 'warning',
     APPROVED: 'success',
@@ -39,6 +44,46 @@ export function pointMaterialView(kind: PointFile['kind']) {
   }[kind];
 }
 
+export function serviceCategoryLabel(category: ServiceCategory) {
+  return category === 'VOLUNTEERING' ? '志愿服务' : '办公室值班';
+}
+
+export function serviceOccurrenceText(occurrence: ServiceOccurrence) {
+  return occurrence.kind === 'DATE'
+    ? occurrence.date
+    : `${occurrence.period.from} ~ ${occurrence.period.through}（${occurrence.sourceOrdinal}）`;
+}
+
+export function serviceProposalKindLabel(kind: ProposalKind) {
+  return {
+    MISSING_RECORD: '补录服务时长',
+    ATTENDANCE_EXCEPTION: '考勤异常核实',
+    DURATION_CORRECTION: '时长更正',
+  }[kind];
+}
+
+export function serviceParticipantStateLabel(state: ParticipantState) {
+  return {
+    ASSIGNED: '已安排',
+    REMOVED: '已移出安排',
+    ABSENT: '已认定缺席',
+    EFFECTIVE: '时长已认定',
+    REVOKED: '认定已撤销',
+  }[state];
+}
+
+export function serviceAttendanceIssueLabel(issue: AttendanceIssue) {
+  return {
+    MISSING_CHECK_IN: '缺少签到',
+    MISSING_CHECK_OUT: '缺少签退',
+    NO_EFFECTIVE_TIME: '有效时长不足一分钟',
+  }[issue];
+}
+
+export function serviceRevisionActionLabel(action: 'RECOGNIZE' | 'CORRECT' | 'REVOKE') {
+  return { RECOGNIZE: '首次认定', CORRECT: '时长更正', REVOKE: '撤销认定' }[action];
+}
+
 export function pointSubmissionView(
   eligibility?: PointEligibility,
   organizations?: AcceptingOrganizations,
@@ -59,36 +104,36 @@ export function pointSubmissionView(
     showApply: pointsProvider.submissionReady && eligibility?.eligible === true && items.length > 0,
     canSubmit: pointsProvider.submissionReady && eligibility?.eligible === true && !!selectedId,
     message: !pointsProvider.submissionReady
-      ? '积分申报暂未开放'
+      ? '时长提议暂未开放'
       : !eligibility || !organizations
-        ? '申报资格暂不可确认，请重新查询'
+        ? '提议资格暂不可确认，请重新查询'
         : !eligibility.eligible
           ? eligibility.reason === 'NO_BINDING'
             ? '请先关联人员档案'
             : eligibility.reason === 'PERSON_UNAVAILABLE'
               ? '人员档案当前不可用'
               : eligibility.reason === 'NO_ACCEPTING_ORGANIZATION'
-                ? '暂无合法受理组织，暂不能申报；历史记录保留'
-                : '当前账号或有效业务阶段不满足申报条件'
+                ? '暂无合法受理组织，暂不能提议；历史记录保留'
+                : '当前账号或有效业务阶段不满足提议条件'
           : !items.length
-            ? '暂无合法受理组织，暂不能申报；历史记录保留'
+            ? '暂无合法受理组织，暂不能提议；历史记录保留'
             : !selectedId
               ? '请选择一个受理组织'
               : '',
   };
 }
 
-export function pointApplicationView(
-  application: PointApplication,
+export function serviceProposalView(
+  proposal: ServiceProposal,
   organizations?: AcceptingOrganizations,
 ) {
-  const basis = application.acceptanceBasis;
-  const pending = application.status === 'PENDING';
+  const pending = proposal.status === 'PENDING';
   const cycleUnavailable =
     !!organizations &&
     !organizations.items.some(
       (item) =>
-        item.organizationId === basis.organizationId && item.membershipId === basis.membershipId,
+        item.organizationId === proposal.submission.organizationId &&
+        item.membershipId === proposal.membershipId,
     );
   return {
     statusLabel: {
@@ -96,16 +141,16 @@ export function pointApplicationView(
       APPROVED: '已通过',
       REJECTED: '已驳回',
       CLOSED: '本人已结束',
-    }[application.status],
+    }[proposal.status],
     canClose: pointsProvider.closeReady && pending,
     // Failed candidate reads do not establish that an original cycle has ended.
     acceptanceUnknown: pending && !organizations,
     cannotContinueReview: pending && cycleUnavailable,
     message:
       pending && cycleUnavailable
-        ? '原成员周期/受理资格已失效，不能继续审批；可由本人结束旧申请，历史保留。旧申请不转交、不重开，新申请需重新核实资格和提交材料'
-        : application.status === 'CLOSED'
-          ? '旧申请及材料已保留；新申报需重新核实资格、选择组织和提交材料'
+        ? '原成员周期/受理资格已失效，不能继续审核；可由本人结束待审提议，历史保留。结束后可按当前资格重新提交，旧提议不转交、不重开'
+        : proposal.status === 'CLOSED'
+          ? '旧提议及材料已保留；新提议需重新核实资格、选择目标并提交材料'
           : '',
   };
 }

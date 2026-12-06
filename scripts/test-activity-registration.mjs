@@ -83,6 +83,10 @@ const responseInteger = {};
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('subpkg_activity/utils/response-integer.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS },
 }).outputText, { exports: responseInteger });
+const realErrors = {};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('utils/error.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS },
+}).outputText, { exports: realErrors });
 const exports = {};
 const js = ts.transpileModule(fs.readFileSync('subpkg_activity/services/registration.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 },
@@ -95,7 +99,7 @@ vm.runInNewContext(js, {
     if (name.endsWith('/response-integer')) return responseInteger;
     if (name.endsWith('/event-api')) return { eventApi };
     if (name.endsWith('/registration-api')) return { registrationApi: eventApi.registrations };
-    if (name.endsWith('/error')) return { isHttpError: () => false };
+    if (name.endsWith('/error')) return realErrors;
     return {};
   },
 });
@@ -180,6 +184,28 @@ assert.equal(calls[1][3], '"submitted-v3"');
 await exports.cancelRegistration(detail.activityId, modified);
 assert.equal(calls[2][0], 'cancel');
 assert.equal(calls[2][2], '"submitted-v4"');
+
+// RESTRICTED admission pre-check: server-owned eligibility; 404 means the activity does not expose it.
+let eligibilityResponse = { status: 'ALLOWED' };
+let eligibilityFailure = null;
+eventApi.activities.registrationEligibility = async () => {
+  if (eligibilityFailure) throw eligibilityFailure;
+  return { data: eligibilityResponse, headers: {}, statusCode: 200 };
+};
+assert.equal((await exports.readRegistrationEligibility(detail.activityId)).status, 'ALLOWED');
+eligibilityResponse = { status: 'DENIED', reason: 'NOT_IN_AUDIENCE' };
+assert.equal((await exports.readRegistrationEligibility(detail.activityId)).reason, 'NOT_IN_AUDIENCE');
+eligibilityResponse = { status: 'DENIED', reason: 'PERSON_BINDING_REQUIRED' };
+assert.equal((await exports.readRegistrationEligibility(detail.activityId)).reason, 'PERSON_BINDING_REQUIRED');
+eligibilityResponse = { status: 'DENIED' };
+await assert.rejects(exports.readRegistrationEligibility(detail.activityId), /响应异常/);
+eligibilityResponse = { status: 'MAYBE' };
+await assert.rejects(exports.readRegistrationEligibility(detail.activityId), /响应异常/);
+eligibilityFailure = new realErrors.HttpError(404, 'not found');
+assert.equal(await exports.readRegistrationEligibility(detail.activityId), null);
+eligibilityFailure = new realErrors.HttpError(503, 'dependency unavailable');
+await assert.rejects(exports.readRegistrationEligibility(detail.activityId), (e) => e.statusCode === 503);
+eligibilityFailure = null;
 
 const candidateStorage = new Map();
 let candidateUserId = 'user:01';
@@ -269,6 +295,9 @@ assert.equal(transportCalls[1][3].headers['If-Match'], '"cancelled"');
 assert.equal(transportCalls[2][0], 'put');
 assert.equal(transportCalls[3][1], '/v1/activities/activity%3A01/registrations/me:cancel');
 assert.equal(transportCalls[3][3].headers['If-Match'], '"submitted-next"');
+await apiExports.eventApi.activities.registrationEligibility(detail.activityId);
+assert.equal(transportCalls[4][1], '/v1/activities/activity%3A01/registration-eligibility');
+assert.equal(transportCalls[4][3].auth, 'required');
 
 const requestExports = {};
 const requestJs = ts.transpileModule(fs.readFileSync('utils/request.ts', 'utf8'), {
@@ -339,6 +368,7 @@ const pageAction = {
   loadRegistration: async () => [
     { status: 'fulfilled', value: form },
     { status: 'fulfilled', value: serverRecord },
+    { status: 'fulfilled', value: { status: 'ALLOWED' } },
   ],
   readRegistrationCandidates: async () => ({
     byFieldKey: { student: ['7123456789'] },
@@ -459,6 +489,7 @@ pageAction.cancelRegistration = async () => { cancellationCalls++; throw { statu
 pageAction.loadRegistration = async () => [
   { status: 'fulfilled', value: { ...form, availability: 'CLOSED' } },
   { status: 'fulfilled', value: { ...serverRecord, canModify: false, canCancel: false } },
+  { status: 'fulfilled', value: { status: 'ALLOWED' } },
 ];
 modalConfirmed = true;
 page.setData({ mine: serverRecord, loading: false, unknown: false, busy: false });
@@ -485,6 +516,8 @@ const history = await actionExports.loadRegistration(detail.activityId, true);
 assert.equal(publicReads, 0, 'private history must never request public or admin detail');
 assert.equal(history[0].status, 'rejected');
 assert.equal(history[1].status, 'fulfilled');
+assert.equal(history[2].status, 'fulfilled');
+assert.equal(history[2].value, null, 'private history never requests the admission pre-check');
 console.log('PASS: Activity V1 cancellation 409, success copy and private history isolation');
 
 // Final unified V1: preserve self cancellation recovery and never replay administrative rejection.
@@ -493,6 +526,7 @@ for (const origin of ['SELF', 'ADMIN', 'UNKNOWN', undefined]) {
   pageAction.loadRegistration = async () => [
     { status: 'fulfilled', value: form },
     { status: 'fulfilled', value: { ...serverRecord, status: 'CANCELLED', cancellationOrigin: origin } },
+    { status: 'fulfilled', value: { status: 'ALLOWED' } },
   ];
   await page.reload();
   assert.equal(page.data.canSubmit, origin !== 'ADMIN');
@@ -514,6 +548,56 @@ assert.equal(invalidatedWrites, 1, 'read-back and reload never repeat or replace
 assert.match(page.data.message, /管理员作废/);
 console.log('PASS: unified V1 cancellation provenance, ADMIN guard and registration-invalidated read-back');
 
+// RESTRICTED admission: DENIED blocks first submission/restoration, never an existing SUBMITTED modification.
+page.setData({ registrationInvalidated: false });
+pageAction.submitRegistration = async () => undefined;
+pageAction.loadRegistration = async () => [
+  { status: 'fulfilled', value: form },
+  { status: 'fulfilled', value: null },
+  { status: 'fulfilled', value: { status: 'DENIED', reason: 'NOT_IN_AUDIENCE' } },
+];
+await page.reload();
+assert.equal(page.data.canSubmit, false);
+assert.match(page.data.ineligibleReason, /报名范围/);
+pageAction.loadRegistration = async () => [
+  { status: 'fulfilled', value: form },
+  { status: 'fulfilled', value: { ...serverRecord, status: 'CANCELLED', cancellationOrigin: 'SELF' } },
+  { status: 'fulfilled', value: { status: 'DENIED', reason: 'PERSON_BINDING_REQUIRED' } },
+];
+await page.reload();
+assert.equal(page.data.canSubmit, false, 'self-cancelled restoration re-checks admission');
+assert.match(page.data.ineligibleReason, /人员档案/);
+pageAction.loadRegistration = async () => [
+  { status: 'fulfilled', value: form },
+  { status: 'fulfilled', value: serverRecord },
+  { status: 'fulfilled', value: { status: 'DENIED', reason: 'PERSON_BINDING_REQUIRED' } },
+];
+await page.reload();
+assert.equal(page.data.canSubmit, true, 'existing SUBMITTED keeps its own modification rules');
+assert.equal(page.data.ineligibleReason, '');
+pageAction.loadRegistration = async () => [
+  { status: 'fulfilled', value: form },
+  { status: 'fulfilled', value: null },
+  { status: 'rejected', reason: new Error('dependency unavailable') },
+];
+await page.reload();
+assert.equal(page.data.canSubmit, true, 'a failed pre-check never asserts DENIED');
+// Submission-time admission rejection keeps the draft and never replays the mutation.
+let admissionWrites = 0;
+pageAction.submitRegistration = async () => {
+  admissionWrites++;
+  throw { statusCode: 403, problemType: '/problems/activity-registration-ineligible' };
+};
+page.setData({ mine: null, answers: { student: '7123456789' }, canSubmit: true, isDirty: true, unknown: false, loading: false, busy: false });
+await page.onSubmit();
+assert.equal(admissionWrites, 1);
+assert.equal(page.data.canSubmit, false);
+assert.match(page.data.ineligibleReason, /报名资格/);
+assert.equal(page.data.answers.student, '7123456789');
+await page.onSubmit();
+assert.equal(admissionWrites, 1, 'a denied admission cannot be re-submitted without an explicit re-query');
+console.log('PASS: RESTRICTED admission pre-check, modification exemption and submission-time ineligible read-back');
+
 let finishOldLoad;
 pageAction.loadRegistration = () => new Promise(resolve => { finishOldLoad = resolve; });
 const oldLoad = page.reload();
@@ -522,6 +606,7 @@ registrationWatcher();
 finishOldLoad([
   { status: 'fulfilled', value: form },
   { status: 'fulfilled', value: serverRecord },
+  { status: 'fulfilled', value: { status: 'ALLOWED' } },
 ]);
 await oldLoad;
 assert.equal(page.data.mine, null);

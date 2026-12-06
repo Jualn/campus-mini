@@ -21,6 +21,17 @@
     </button>
   </view>
 
+  <view wx:if="{{ineligibleReason && !loading}}" class="notice-card notice-card--error">
+    <view class="notice-card__mark">!</view>
+    <view class="notice-card__body">
+      <text class="notice-card__title">当前不符合报名资格</text>
+      <text class="notice-card__text">{{ineligibleReason}}</text>
+    </view>
+    <button class="compact-button" bindtap="reload" disabled="{{busy || loading}}">
+      重新查询
+    </button>
+  </view>
+
   <view wx:if="{{loading}}" class="surface-card loading-card">
     <view class="loading-card__dot"></view>
     <text>正在读取报名信息…</text>
@@ -58,7 +69,7 @@
     </button>
   </view>
 
-  <view wx:if="{{!loading && !canSubmit && !mine && !error}}" class="surface-card unavailable-card">
+  <view wx:if="{{!loading && !canSubmit && !mine && !error && !ineligibleReason}}" class="surface-card unavailable-card">
     <text class="unavailable-card__title">当前暂不接受平台报名</text>
     <text class="supporting-text">请返回活动详情查看报名时间与参与安排。</text>
   </view>

@@ -1,0 +1,74 @@
+<page-navigation title="我的服务安排" surface="page" />
+<view class="points-page">
+  <view class="assignments-intro">
+    <text class="assignments-intro__title">仅显示本人被安排的场次</text>
+    <text class="assignments-intro__description">签到签退在服务端窗口内记录；时长经管理员认定后才计入积分。</text>
+  </view>
+
+  <load-state
+    wx:if="{{loading && !rows.length}}"
+    mode="loading"
+    title="正在读取服务安排"
+    description="正在同步本人场次与签到事实"
+    fill-viewport
+    viewport-offset="330"
+  />
+  <load-state
+    wx:elif="{{error && !rows.length}}"
+    mode="error"
+    title="暂时无法读取服务安排"
+    description="{{error}}"
+    action-text="重新查询"
+    bind:action="refresh"
+    fill-viewport
+    viewport-offset="330"
+  />
+  <load-state
+    wx:elif="{{!rows.length}}"
+    mode="empty"
+    title="还没有本人服务安排"
+    description="管理员安排场次后，会在这里显示；也可下拉刷新最新结果。"
+    fill-viewport
+    viewport-offset="330"
+  />
+
+  <block wx:else>
+    <load-state wx:if="{{error}}" mode="error" variant="inline" description="{{error}}" action-text="重新刷新" bind:action="refresh" />
+    <view wx:if="{{loading}}" class="points-refresh-hint">
+      <view class="points-refresh-hint__dot" />
+      <text>正在同步最新安排，已显示内容仍可打开</text>
+    </view>
+
+    <view class="points-surface assignment-book">
+      <button
+        wx:for="{{rows}}"
+        wx:key="sessionId"
+        class="assignment-row"
+        data-id="{{item.session.sessionId}}"
+        bindtap="open"
+        hover-class="assignment-row--hover"
+        aria-label="{{item.item.title}}，{{item.stateLabel}}，查看场次详情"
+      >
+        <view class="assignment-row__top">
+          <text class="assignment-row__category">{{item.categoryLabel}} · {{item.ruleLabel}}</text>
+          <text class="points-status points-status--{{item.stateTone}}">{{item.stateLabel}}</text>
+        </view>
+        <text class="assignment-row__title">{{item.item.title}}</text>
+        <text class="assignment-row__session">{{item.session.title}} · {{item.occurrenceText}}</text>
+        <text class="assignment-row__window">{{item.windowText}}</text>
+        <text wx:if="{{item.checkText}}" class="assignment-row__checks">{{item.checkText}}</text>
+        <view wx:if="{{item.participation.attendanceIssue}}" class="assignment-row__issue">考勤异常，可在详情中发起核实提议</view>
+        <view class="assignment-row__footer">
+          <text>查看场次与签到</text>
+          <ui-icon name="chevron-right" size="sm" />
+        </view>
+      </button>
+    </view>
+
+    <view class="points-list-footer">
+      <load-state wx:if="{{moreError}}" mode="error" variant="inline" description="{{moreError}}" action-text="重试加载" bind:action="more" />
+      <button wx:elif="{{hasMore}}" class="points-button points-button--plain points-button--compact" loading="{{loading}}" disabled="{{loading}}" bindtap="more">加载更多安排</button>
+      <text wx:elif="{{rows.length && !loading}}" class="points-list-footer__text">已显示全部 {{rows.length}} 条安排</text>
+    </view>
+  </block>
+</view>
