@@ -6,7 +6,8 @@ interface ArticleFileView extends ArticleFile {
   typeLabel: string;
 }
 
-function formatFileSize(sizeBytes: number) {
+function formatFileSize(sizeBytes?: number) {
+  if (sizeBytes === undefined) return '';
   if (sizeBytes < 1024) return `${String(sizeBytes)} B`;
   if (sizeBytes < 1048576) return `${String(Math.round(sizeBytes / 1024))} KB`;
   return `${(sizeBytes / 1048576).toFixed(1)} MB`;

@@ -349,9 +349,20 @@ const filesApi = load('subpkg_red/services/article-files.ts');
 assert.equal(filesApi.mapFiles(undefined), undefined); assert.deepEqual(plain(filesApi.mapFiles([])), []);
 const fileWire = { attachmentId: 'file-1', kind: 'PDF', contentType: 'application/pdf', name: '文档.pdf', sizeBytes: 1024, url: 'https://example.org/provider-resource' };
 assert.equal(filesApi.mapFiles([{ ...fileWire, sizeBytes: '1024' }])[0].sizeBytes, 1024);
-for (const sizeBytes of ['0', '10485761', '1e3', '9007199254740993']) {
+assert.equal(filesApi.mapFiles([{ ...fileWire, sizeBytes: '52428800' }])[0].sizeBytes, 52428800);
+for (const sizeBytes of ['0', '52428801', '1e3', '9007199254740993']) {
   assert.throws(() => filesApi.mapFiles([{ ...fileWire, sizeBytes }]), /文件类型或大小不正确/);
 }
+// Deployed legacy article-resource attachments omit metadata. The supplied Word
+// response must not reject the otherwise valid Article body or invent a size.
+const legacyWord = { attachmentId: '64', kind: 'WORD', name: '欢迎测试.docx', url: 'https://cos-test.jualn.cn/article-resource/2/ba5b5632-981a-44e5-8f7f-d94cb6895fbf', retention: 'FORMAL' };
+assert.deepEqual(plain(filesApi.mapFiles([legacyWord])), [{ attachmentId: '64', name: '欢迎测试.docx', url: legacyWord.url, fileType: 'docx' }]);
+for (const [kind, name, expected] of [['PDF', 'legacy.pdf', 'pdf'], ['WORD', 'legacy.doc', 'doc'], ['WORD', 'legacy.DOCX', 'docx']]) {
+  const { contentType, sizeBytes, ...withoutMetadata } = fileWire;
+  assert.deepEqual(plain(filesApi.mapFiles([{ ...withoutMetadata, kind, name }])), [{ attachmentId: 'file-1', name, url: fileWire.url, fileType: expected }]);
+}
+assert.throws(() => filesApi.mapFiles([{ ...fileWire, contentType: undefined, sizeBytes: undefined, name: 'wrong.txt' }]));
+assert.throws(() => filesApi.mapFiles([{ ...fileWire, kind: 'PDF', contentType: undefined, sizeBytes: undefined, name: 'wrong.docx' }]));
 for (const [kind, contentType, expected] of [['PDF', 'application/pdf', 'pdf'], ['WORD', 'application/msword', 'doc'], ['WORD', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx']]) assert.equal(filesApi.mapFiles([{ ...fileWire, kind, contentType }])[0].fileType, expected);
 assert.throws(() => filesApi.mapFiles([{ ...fileWire, kind: 'IMAGE' }])); assert.throws(() => filesApi.mapFiles([{ ...fileWire, sizeBytes: 0 }]));
 assert.throws(() => filesApi.mapSource({ name: '来源', url: 'javascript:bad' })); assert.equal(filesApi.mapSource({ name: '来源' }).name, '来源');
@@ -362,6 +373,9 @@ const openFile = () => fileComponent.open({ currentTarget: { dataset: { id: 'fil
 const failedDownload = openFile(); assert.equal(downloading.url, fileWire.url); downloading.success({ statusCode: 404, tempFilePath: 'bad' }); await failedDownload; assert.equal(opening, undefined); assert.match(fileComponent.data.error, /下载失败/);
 const failedOpen = openFile(); downloading.success({ statusCode: 200, tempFilePath: 'temporary' }); await flush(); assert.equal(opening.fileType, 'pdf'); opening.fail(); await failedOpen; assert.match(fileComponent.data.error, /无法打开/);
 const successfulOpen = openFile(); downloading.success({ statusCode: 200, tempFilePath: 'temporary' }); await flush(); opening.success(); await successfulOpen; assert.equal(fileComponent.data.error, '');
+const legacyComponent = instance(filesDef, { files: filesApi.mapFiles([legacyWord]) }); filesDef.lifetimes.attached.call(legacyComponent);
+assert.equal(legacyComponent.data.views[0].sizeLabel, ''); assert.equal(legacyComponent.data.views[0].typeLabel, 'DOCX');
+const legacyOpen = legacyComponent.open({ currentTarget: { dataset: { id: '64' } } }); downloading.success({ statusCode: 200, tempFilePath: 'legacy' }); await flush(); assert.equal(opening.fileType, 'docx'); opening.success(); await legacyOpen;
 opening = undefined; const hiddenDownload = openFile(); filesDef.pageLifetimes.hide.call(fileComponent); downloading.success({ statusCode: 200, tempFilePath: 'late' }); await hiddenDownload; assert.equal(opening, undefined);
 assert.equal(pending.filter(r=>r.method!=='get').length, 0);
 console.log('PASS Article content V1: six scenes, hierarchy/AND search, late response and cursor/mapping recovery, Provider gate, favorite state/unknown outcome/unavailable cancellation, MIME files and download/open/hide failure policies (test doubles).');
