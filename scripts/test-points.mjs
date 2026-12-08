@@ -259,6 +259,17 @@ p = api.createServiceProposal(practiceSubmission, 'practice-key'); await flush()
 assert.deepEqual(clone(r.data), practiceSubmission); respond(r, practiceProposal, 201);
 assert.equal((await p).submission.claimedMinutes, undefined);
 assert.throws(() => api.createServiceProposal({ ...practiceSubmission, claimedMinutes: 0 }, 'key'));
+// Attendance-only SOCIAL_PRACTICE approval omits recognizedMinutes but always carries the record identity;
+// VOLUNTEERING/DUTY_SERVICE approvals still require recognized minutes.
+const practiceApproved = { ...practiceProposal, status: 'APPROVED', resolution: { ...resolution, recordId: 'record-3', recordVersion: 'v1' } };
+assert.equal((await read(() => api.getMyServiceProposal('prop-2'), 'GET', '/v1/users/me/points/service-proposals/prop-2', practiceApproved)).resolution.recognizedMinutes, undefined);
+assert.equal((await read(() => api.getMyServiceProposal('prop-2'), 'GET', '/v1/users/me/points/service-proposals/prop-2', { ...practiceApproved, resolution: { ...practiceApproved.resolution, recognizedMinutes: 45 } })).resolution.recognizedMinutes, 45);
+for (const bad of [
+  { ...approved, resolution: { ...resolution, recordId: 'record-1', recordVersion: 'v2' } },
+  { ...practiceApproved, resolution: { ...resolution } },
+  { ...practiceApproved, resolution: { ...practiceApproved.resolution, recognizedMinutes: 0 } },
+  { ...practiceApproved, resolution: { ...practiceApproved.resolution, recordId: undefined } },
+]) await badRead(() => api.getMyServiceProposal('prop-1'), 'GET', '/v1/users/me/points/service-proposals/prop-1', bad);
 
 // Competition claims: validated bodies, echo intent, unknown-outcome recovery and close races.
 assert.equal((await read(() => api.listMyCompetitionClaims(), 'GET', '/v1/users/me/points/competition-claims', cursorPage([claim]))).items[0].claimId, 'claim-1');

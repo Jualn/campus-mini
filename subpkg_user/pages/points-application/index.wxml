@@ -111,7 +111,7 @@
           <view class="awarded-panel__divider" />
           <view class="awarded-panel__item">
             <text class="awarded-panel__label">核定时长</text>
-            <view class="awarded-panel__value">{{detail.resolution.recognizedMinutes}} <text>分钟</text></view>
+            <view class="awarded-panel__value">{{detail.resolution.recognizedMinutes ? detail.resolution.recognizedMinutes + ' 分钟' : '仅确认出席'}}</view>
           </view>
         </view>
         <view class="review-note">

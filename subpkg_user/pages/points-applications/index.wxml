@@ -126,7 +126,7 @@
           <view wx:if="{{item.resolution}}" class="application-row__review">
             <text class="application-row__review-label">{{item.status === 'APPROVED' ? '核定说明' : '处理说明'}}{{item.decidedAtText ? ' · ' + item.decidedAtText : ''}}</text>
             <text class="application-row__review-text points-text">{{item.resolution.reason}}</text>
-            <text wx:if="{{item.status === 'APPROVED'}}" class="application-row__point-value application-row__point-value--effective">核定 {{item.resolution.recognizedMinutes}} 分钟</text>
+            <text wx:if="{{item.status === 'APPROVED'}}" class="application-row__point-value application-row__point-value--effective">{{item.resolution.recognizedMinutes ? '核定 ' + item.resolution.recognizedMinutes + ' 分钟' : '仅确认出席'}}</text>
           </view>
 
           <view class="application-row__footer">

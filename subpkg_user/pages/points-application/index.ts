@@ -64,7 +64,7 @@ function statusPresentation(detail: ServiceProposal) {
       detail.status === 'PENDING'
         ? '提议已提交，审核通过前不计入服务时长'
         : detail.status === 'APPROVED'
-          ? '审核已通过，核定分钟以服务端认定为准，可查看认定历史'
+          ? '审核已通过，认定结果以服务端记录为准，可查看认定历史'
           : detail.status === 'REJECTED'
             ? '本次提议未通过审核，可查看处理说明'
             : '你已结束本次提议，历史与材料仍保留',

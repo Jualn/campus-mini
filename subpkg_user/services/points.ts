@@ -1,4 +1,4 @@
-// Hand-maintained consumer: Contracts 54c7af7 (service-hours, points, points-program).
+// Hand-maintained consumer: Contracts bdd5a8a (service-hours, points, points-program).
 // Recognized service facts remain the source; personal points are plan-scoped queries.
 // The retired /points/service-summary surface is replaced by plans/summary/entries.
 import { httpWithMeta } from '../../utils/request';
@@ -630,9 +630,12 @@ function proposal(value: unknown, personId: string): ServiceProposal {
       reason: text(d.reason, 2000),
     };
     if (result.status === 'APPROVED') {
-      resolution.recognizedMinutes = integer(d.recognizedMinutes, 1, 2147483647);
+      // Approvals always carry the recognized record; VOLUNTEERING/DUTY_SERVICE also carry
+      // recognized minutes, while SOCIAL_PRACTICE attendance-only approvals omit them.
       resolution.recordId = pointId(d.recordId);
       resolution.recordVersion = text(d.recordVersion, 128);
+      if (result.submission.category !== 'SOCIAL_PRACTICE' || 'recognizedMinutes' in d)
+        resolution.recognizedMinutes = integer(d.recognizedMinutes, 1, 2147483647);
     } else absent(d, ['recognizedMinutes', 'recordId', 'recordVersion']);
     result.resolution = resolution;
   }
