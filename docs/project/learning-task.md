@@ -10,11 +10,15 @@
 
 详情展示要求、审核与截止、确认/完成事实、Article 可用性、当前审核结果及成果历史。最新审核结果单独读取，不能因历史分页隐藏驳回原因。Article 阅读复用已有详情，返回时重读任务；无关联或文章不可读不妨碍展示任务。
 
+计分与个人截止是服务端事实：首交以分配的实际个人截止（effectiveFirstDeadline，缺省回退任务 firstDeadline）为准；补开首交/晚审补正窗口（firstSubmissionWindow）与办结复核证据（latestReviewCorrection）如实展示。计分结果（creditResult）直接消费服务端 state/statusText/points，客户端不计算、不承诺分值，待更新时不引导重复提交；allowSupplement=false 时驳回后不提供补交入口。积分明细归 [统一积分](points.md) 的方案范围查询，本页不复制计分规则。
+
 ## 提交与恢复
 
 [API 消费](../../subpkg_user/services/learning-task.ts)保留强 ETag；确认/提交发送 If-Match 和 Idempotency-Key，禁用认证恢复自动重放，私有请求隐藏敏感日志。纯确认不造空成果，组合要求按 Contract 提交，补交建立新历史。
 
 [逻辑操作](../../subpkg_user/services/learning-task-operation.ts)保留原 key、ETag、正文和未确认结果；先权威对账，再按原意图恢复。成功后重新读取服务端进度，不能把受理当完成。412/428、处理中或窗口冲突不能通过换 key、换 ETag 自动绕过。
+
+提交携带本人实际看到的 configurationVersion（acknowledgedConfigurationVersion）。`learning-task-requirements-changed` 409 是明确拒绝而非未知结果：未创建成果，清除原意图，同页重读当前要求与版本，尽量保留原填写与仍有效附件，由本人核对后作为新意图原地重试，不复用被拒 key。纯文案或单纯延长不阻断有效提交。
 
 Page 代次阻止旧响应。绑定变化清除旧 PERSON 草稿与未决意图；账号不变时不移动或重置 ACCOUNT 成果。隐藏清理截止计时器，前台到期收紧动作并重读；客户端时间只收紧入口，服务端裁决窗口。会话内未确认操作可保留，进程重启不恢复正文，须先 GET 对账；跨进程恢复仍待验收。
 

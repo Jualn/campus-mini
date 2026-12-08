@@ -12,7 +12,7 @@ const assignment = {
   participation: { personId: 'person-1', displayName: '申请人', sessionId: 'session-1', source: 'PERSON_SELECTION', state: 'ASSIGNED', candidateMinutes: 85, version: 'p1' },
 };
 const issueAssignment = { ...assignment, session: { ...assignment.session, sessionId: 'session-2' }, participation: { ...assignment.participation, sessionId: 'session-2', state: 'ASSIGNED', attendanceIssue: 'MISSING_CHECK_OUT', candidateMinutes: undefined } };
-const record = { recordId: 'record-1', itemId: 'item-1', itemTitle: '社区志愿服务', sessionId: 'session-1', personId: 'person-1', personDisplayName: '申请人', organizationId: 'org-1', category: 'VOLUNTEERING', occurrence: { kind: 'DATE', date: '2026-11-20' }, source: 'PARTICIPATION', state: 'EFFECTIVE', minutes: 60, version: 'v2', ruleVersion: 'service-hours-r1', recognizedAt: at };
+const record = { recordId: 'record-1', itemId: 'item-1', itemTitle: '社区志愿服务', sessionId: 'session-1', personId: 'person-1', personDisplayName: '申请人', organizationId: 'org-1', category: 'VOLUNTEERING', occurrence: { kind: 'DATE', date: '2026-11-20' }, source: 'PARTICIPATION', state: 'EFFECTIVE', minutes: 60, version: 'v2', recognizedAt: at };
 let definition, eligible = { eligible: true }, organizations = [{ organizationId: 'org-1', name: '服务端组织', membershipId: 'cycle-1' }];
 let assignments = [assignment], records = [record];
 let selected = [{ name: 'proof.pdf', path: '/tmp/proof.pdf', size: 100 }];
@@ -122,6 +122,38 @@ offline.inputDescription({ detail: { value: '线下服务说明' } });
 await offline.submit(); await flush();
 assert.deepEqual(bodies.at(-1), { organizationId: 'org-1', category: 'DUTY_SERVICE', kind: 'MISSING_RECORD', target: { kind: 'OFFLINE', title: '社区迎新志愿服务', date: '2026-11-25' }, claimedMinutes: 45, description: '线下服务说明', fileIds: [] });
 offline.onUnload();
+
+// SOCIAL_PRACTICE offline proposals may claim confirmed attendance without minutes.
+const practice = page(); await flush();
+practice.chooseTargetMode({ currentTarget: { dataset: { mode: 'OFFLINE' } } });
+practice.inputOfflineTitle({ detail: { value: '社区社会实践' } });
+practice.chooseOfflineDate({ detail: { value: '2026-11-25' } });
+practice.chooseCategory({ detail: { value: '2' } });
+assert.equal(practice.data.minutesOptional, true);
+practice.inputDescription({ detail: { value: '仅确认出席' } });
+await practice.submit(); await flush();
+assert.deepEqual(bodies.at(-1), { organizationId: 'org-1', category: 'SOCIAL_PRACTICE', kind: 'MISSING_RECORD', target: { kind: 'OFFLINE', title: '社区社会实践', date: '2026-11-25' }, description: '仅确认出席', fileIds: [] });
+practice.onUnload();
+// A SOCIAL_PRACTICE record target without minutes keeps the claim optional and prefills nothing.
+records = [{ ...record, recordId: 'record-p', category: 'SOCIAL_PRACTICE', minutes: undefined }];
+const practiceRecord = page(); await flush();
+practiceRecord.chooseKind({ currentTarget: { dataset: { index: 2 } } });
+practiceRecord.chooseRecord({ detail: { value: '0' } });
+assert.equal(practiceRecord.data.minutesOptional, true); assert.equal(practiceRecord.data.categoryLabel, '社会实践');
+practiceRecord.inputDescription({ detail: { value: '出席更正' } });
+await practiceRecord.submit(); await flush();
+assert.equal(bodies.at(-1).claimedMinutes, undefined); assert.equal(bodies.at(-1).category, 'SOCIAL_PRACTICE');
+practiceRecord.onUnload(); records = [record];
+// VOLUNTEERING/DUTY_SERVICE still require minutes even though the wire field is optional.
+const requiredMinutes = page(); await flush();
+requiredMinutes.chooseTargetMode({ currentTarget: { dataset: { mode: 'OFFLINE' } } });
+requiredMinutes.inputOfflineTitle({ detail: { value: '值班' } });
+requiredMinutes.chooseOfflineDate({ detail: { value: '2026-11-25' } });
+requiredMinutes.chooseCategory({ detail: { value: '1' } });
+assert.equal(requiredMinutes.data.minutesOptional, false);
+requiredMinutes.inputDescription({ detail: { value: '说明' } });
+await requiredMinutes.submit(); assert.match(requiredMinutes.data.minutesError, /请填写/);
+requiredMinutes.onUnload();
 
 // A target whose original organization is not an accepting candidate cannot be submitted.
 assignments = [{ ...assignment, item: { ...assignment.item, organizationId: 'org-gone' } }];

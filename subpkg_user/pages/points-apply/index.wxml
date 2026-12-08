@@ -54,7 +54,7 @@
       </view>
       <view class="result-sheet__row">
         <text class="result-sheet__row-label">申报时长</text>
-        <text class="result-sheet__row-value">{{result.submission.claimedMinutes}} 分钟</text>
+        <text class="result-sheet__row-value">{{result.submission.claimedMinutes ? result.submission.claimedMinutes + ' 分钟' : '仅确认出席'}}</text>
       </view>
       <view class="result-sheet__row">
         <text class="result-sheet__row-label">提议编号</text>
@@ -220,20 +220,20 @@
 
         <view class="field-block">
           <view class="field-block__label-row">
-            <text class="field-block__label">申报分钟 <text class="required-star">*</text></text>
+            <text class="field-block__label">申报分钟 <text wx:if="{{!minutesOptional}}" class="required-star">*</text><text wx:else class="field-block__optional">选填</text></text>
           </view>
           <input
             class="form-control"
             type="number"
             value="{{claimedMinutes}}"
-            placeholder="填写申报的服务分钟数（整数）"
+            placeholder="{{minutesOptional ? '有可信时长时填写分钟数（整数）' : '填写申报的服务分钟数（整数）'}}"
             placeholder-class="form-control__placeholder"
             disabled="{{locked || submitting}}"
-            aria-label="申报分钟数，必填"
+            aria-label="申报分钟数，{{minutesOptional ? '选填' : '必填'}}"
             aria-invalid="{{minutesError ? 'true' : 'false'}}"
             bindinput="inputMinutes"
           />
-          <text class="field-block__help">最终计入以审核员核实的有效分钟为准。</text>
+          <text class="field-block__help">{{minutesOptional ? '社会实践可只确认出席；没有可信时长可不填分钟，最终计入以审核认定为准。' : '最终计入以审核员核实的有效分钟为准。'}}</text>
           <text wx:if="{{minutesError}}" class="points-field-error" role="alert">{{minutesError}}</text>
         </view>
 

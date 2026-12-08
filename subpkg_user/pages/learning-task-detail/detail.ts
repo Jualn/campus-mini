@@ -13,6 +13,7 @@ import {
   getMyLearningTaskSubmission,
   listMyLearningTaskSubmissions,
   learningTaskError,
+  isRequirementsChangedError,
   resourceId,
   requireSubmission,
   type MyDetail,
@@ -640,7 +641,9 @@ definePage({
         success: (r) => {
           if (r.confirm && !pending && d.task.reviewRequired && this._businessSubscription) {
             // The explicit confirmation is the native user gesture; no network precedes consent.
-            void this._businessSubscription.request('LEARNING_SUBMIT').then(valid => resolve(valid));
+            void this._businessSubscription.request('LEARNING_SUBMIT').then((valid) => {
+              resolve(valid);
+            });
           } else resolve(r.confirm);
         },
         fail: () => {
@@ -676,11 +679,15 @@ definePage({
     } catch (e) {
       if (!this.isSameSession(owner, revision)) return;
       const unresolved = !!pendingOperation(this._id);
+      // requirements-changed is a definitive rejection: keep the draft, re-read the current
+      // requirements below and let the student re-validate and retry in place as a new intent.
       this.setData({
         unresolved,
         feedback: unresolved
           ? '上次操作结果尚未确认。请核实原操作结果，勿重新提交。'
-          : learningTaskError(e),
+          : isRequirementsChangedError(e)
+            ? '任务要求已更新，你的填写和已登记附件已保留；请核对当前要求后重新提交。'
+            : learningTaskError(e),
         feedbackTone: 'warning',
       });
     } finally {

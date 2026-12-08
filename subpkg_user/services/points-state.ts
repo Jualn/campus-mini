@@ -1,9 +1,13 @@
 import type {
   AcceptingOrganizations,
   AttendanceIssue,
+  CompetitionAward,
+  CompetitionClaim,
   ParticipantState,
   PointEligibility,
   PointFile,
+  PointsEntry,
+  PointsProject,
   ProposalKind,
   ProposalStatus,
   ServiceCategory,
@@ -45,7 +49,67 @@ export function pointMaterialView(kind: PointFile['kind']) {
 }
 
 export function serviceCategoryLabel(category: ServiceCategory) {
-  return category === 'VOLUNTEERING' ? '志愿服务' : '办公室值班';
+  return { VOLUNTEERING: '志愿服务', DUTY_SERVICE: '办公室值班', SOCIAL_PRACTICE: '社会实践' }[
+    category
+  ];
+}
+
+export function pointsProjectLabel(project: PointsProject) {
+  return {
+    VOLUNTEERING: '志愿服务',
+    DUTY_SERVICE: '办公室值班',
+    LEARNING_TASK: '学习任务',
+    SOCIAL_PRACTICE: '社会实践',
+    COMPETITION: '竞赛',
+  }[project];
+}
+
+// statusText comes from the server; tone is presentation only and never invents a score.
+export function pointsEntryTone(item: Pick<PointsEntry, 'state' | 'reasonCode'>) {
+  if (item.reasonCode === 'REJECTED') return 'danger';
+  return { COUNTED: 'success', PENDING: 'warning', NOT_COUNTED: 'muted', REVOKED: 'muted' }[
+    item.state
+  ];
+}
+
+export function competitionAwardLabel(award: CompetitionAward) {
+  return {
+    PARTICIPATION: '参与',
+    SCHOOL: '校级获奖',
+    PROVINCIAL: '省级获奖',
+    NATIONAL_OR_ABOVE: '国家级及以上获奖',
+  }[award];
+}
+
+export function competitionClaimView(
+  claim: CompetitionClaim,
+  organizations?: AcceptingOrganizations,
+) {
+  const pending = claim.status === 'PENDING';
+  const cycleUnavailable =
+    !!organizations &&
+    !organizations.items.some(
+      (item) =>
+        item.organizationId === claim.submission.organizationId &&
+        item.membershipId === claim.membershipId,
+    );
+  return {
+    statusLabel: {
+      PENDING: '待审核',
+      APPROVED: '已通过',
+      REJECTED: '已驳回',
+      CLOSED: '本人已结束',
+    }[claim.status],
+    canClose: pointsProvider.closeReady && pending,
+    acceptanceUnknown: pending && !organizations,
+    cannotContinueReview: pending && cycleUnavailable,
+    message:
+      pending && cycleUnavailable
+        ? '原成员周期/受理资格已失效，不能继续审核；可由本人结束待审申报，历史保留。结束后可按当前资格重新提交，旧申报不转交、不重开'
+        : claim.status === 'CLOSED'
+          ? '旧申报及材料已保留；新申报需重新核实资格、选择赛事并提交材料'
+          : '',
+  };
 }
 
 export function serviceOccurrenceText(occurrence: ServiceOccurrence) {

@@ -119,13 +119,13 @@
         <view class="deadline-box">
           <view class="deadline-box__icon"><ui-icon name="calendar-event" size="md" /></view>
           <view class="deadline-box__copy">
-            <text class="deadline-box__label">{{item.assignment.supplementDeadline && item.assignment.progress === 'REJECTED' ? '补交截止' : '首次截止'}}</text>
+            <text class="deadline-box__label">{{item.assignment.supplementDeadline && item.assignment.progress === 'REJECTED' ? '补交截止' : item.assignment.effectiveFirstDeadline ? '个人首交截止' : '首次截止'}}</text>
             <text class="deadline-box__value">{{item.deadlineText}}</text>
           </view>
         </view>
 
         <view class="task-card__footer">
-          <text class="task-card__lifecycle">{{item.lifecycle}}</text>
+          <text class="task-card__lifecycle">{{item.lifecycle}}{{item.creditText ? ' · ' + item.creditText : ''}}</text>
           <view class="task-card__link">
             <text>查看详情</text>
             <ui-icon name="chevron-right" size="sm" />

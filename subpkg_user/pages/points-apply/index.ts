@@ -77,7 +77,7 @@ const reasons: Record<string, string> = {
   NO_ACCEPTING_ORGANIZATION: '当前没有可受理的组织，请联系管理员核实',
 };
 const kinds: ProposalKind[] = ['MISSING_RECORD', 'ATTENDANCE_EXCEPTION', 'DURATION_CORRECTION'];
-const categories: ServiceCategory[] = ['VOLUNTEERING', 'DUTY_SERVICE'];
+const categories: ServiceCategory[] = ['VOLUNTEERING', 'DUTY_SERVICE', 'SOCIAL_PRACTICE'];
 
 definePage({
   _leaveGuard: null as ReturnType<typeof createLeaveGuard> | null,
@@ -121,6 +121,7 @@ definePage({
     categoryLabel: '',
     targetError: '',
     claimedMinutes: '',
+    minutesOptional: false,
     minutesError: '',
     description: '',
     descriptionLength: 0,
@@ -168,6 +169,7 @@ definePage({
         categoryLabel: '',
         targetError: '',
         claimedMinutes: '',
+        minutesOptional: false,
         minutesError: '',
         description: '',
         descriptionLength: 0,
@@ -321,6 +323,7 @@ definePage({
           organizationIndex < 0 ? '目标原组织不在当前受理候选中，请改选其他目标或线下事项' : '',
         claimedMinutes:
           candidate.minutesHint !== null ? String(candidate.minutesHint) : this.data.claimedMinutes,
+        minutesOptional: candidate.category === 'SOCIAL_PRACTICE',
         targetError: '',
       });
       return;
@@ -330,6 +333,7 @@ definePage({
       categoryLabel: '',
       organizationLocked: false,
       organizationError: '',
+      minutesOptional: categories[this.data.categoryIndex] === 'SOCIAL_PRACTICE',
       targetError: '',
     });
   },
@@ -398,7 +402,13 @@ definePage({
     if (this.data.locked || this.data.submitting || this.data.categoryLocked) return;
     const index = Number(e.detail.value);
     if (Number.isInteger(index) && categories[index])
-      this.setData({ categoryIndex: index, targetError: '', feedback: '' });
+      this.setData({
+        categoryIndex: index,
+        minutesOptional: categories[index] === 'SOCIAL_PRACTICE',
+        minutesError: '',
+        targetError: '',
+        feedback: '',
+      });
   },
   inputMinutes(e: WechatMiniprogram.Input) {
     if (!this.data.locked && !this.data.submitting) {
@@ -534,8 +544,11 @@ definePage({
       const categoryError =
         this.data.categoryLocked || categories[this.data.categoryIndex] ? '' : '请选择计分项目';
       const minutes = Number(this.data.claimedMinutes);
+      // SOCIAL_PRACTICE may claim confirmed attendance without trusted minutes.
       const minutesError = !this.data.claimedMinutes.trim()
-        ? '请填写申报分钟数'
+        ? this.data.minutesOptional
+          ? ''
+          : '请填写申报分钟数'
         : !Number.isSafeInteger(minutes) || minutes < 1 || minutes > 2147483647
           ? '分钟数须为 1～2147483647 的整数'
           : '';
@@ -623,7 +636,9 @@ definePage({
           category,
           kind,
           target,
-          claimedMinutes: Number(this.data.claimedMinutes),
+          ...(this.data.claimedMinutes.trim()
+            ? { claimedMinutes: Number(this.data.claimedMinutes) }
+            : {}),
           description: this.data.description.trim(),
           fileIds: this._materials.map((f) => f.fileId),
         });

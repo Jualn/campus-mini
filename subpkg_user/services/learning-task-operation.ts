@@ -6,6 +6,7 @@ import {
   confirmLearningTask,
   submitLearningTask,
   requireSubject,
+  isRequirementsChangedError,
   type SubmissionCreate,
   type LearningTaskSubject,
 } from './learning-task';
@@ -110,8 +111,11 @@ export async function runLearningOperation(
   } catch (error) {
     // Transport, 5xx, malformed success and in-progress conflicts are unknown outcomes.
     // Definitive rejections allow editing a new operation after refreshing the Assignment.
+    // requirements-changed is definitive: no submission exists, so the page re-reads the current
+    // requirements, keeps the draft and retries in place as a NEW intent instead of replaying this key.
     if (
       isAuthError(error) ||
+      isRequirementsChangedError(error) ||
       (isHttpError(error) && error.statusCode < 500 && ![408, 409, 429].includes(error.statusCode))
     ) {
       if (pending.get(taskId) === current) pending.delete(taskId);

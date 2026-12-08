@@ -3,11 +3,15 @@ import { isHttpError, isNetworkError } from '../../utils/error';
 import {
   proposalBody,
   proposalCloseBody,
+  claimBody,
   closeMyServiceProposal,
+  closeMyCompetitionClaim,
   createServiceProposal,
+  createCompetitionClaim,
   createPointFileUploadCredentials,
   fileDeclaration,
   getMyServiceProposal,
+  getMyCompetitionClaim,
   getMyServiceAssignment,
   checkInMyService,
   checkOutMyService,
@@ -17,8 +21,10 @@ import {
   pointSession,
   registerPointFile,
   type ProposalCreate,
+  type CompetitionClaimCreate,
   type FileDeclaration,
   type ServiceProposal,
+  type CompetitionClaim,
   type ServiceMyAssignment,
   type PointFile,
   type PointFileCredentials,
@@ -126,6 +132,94 @@ export function serviceProposalOperation(input: ProposalCreate) {
   };
 }
 
+// Competition claims share the proposal intent model: immutable body/key, unknown outcomes
+// recover through the original operation, and a known identity is always re-read before replay.
+export function competitionClaimOperation(input: CompetitionClaimCreate) {
+  const body = claimBody(input),
+    key = newPointKey(),
+    session = pointSession();
+  let state: OperationState = 'READY';
+  let known: CompetitionClaim | undefined;
+  let running: Promise<CompetitionClaim> | undefined;
+  const run = async () => {
+    session();
+    if (state === 'REJECTED') throw new Error('本次提交未被接受，请修正后明确发起新申报');
+    state = 'SUBMITTING';
+    try {
+      const result = known
+        ? await getMyCompetitionClaim(known.claimId)
+        : await createCompetitionClaim(body, key);
+      session();
+      known = result;
+      state = 'CONFIRMED';
+      return result;
+    } catch (error) {
+      state = known ? 'CONFIRMED' : uncertain(error) ? 'UNKNOWN' : 'REJECTED';
+      throw error;
+    } finally {
+      running = undefined;
+    }
+  };
+  return {
+    get state() {
+      return state;
+    },
+    get claimId() {
+      return known?.claimId;
+    },
+    submit(): Promise<CompetitionClaim> {
+      if (running) return running;
+      running = run();
+      return running;
+    },
+  };
+}
+
+export function competitionClaimCloseOperation(claimId: string, input: { reason: string }) {
+  const id = pointId(claimId),
+    body = proposalCloseBody(input),
+    key = newPointKey(),
+    session = pointSession();
+  let attempted = false;
+  let state: OperationState = 'READY';
+  let running: Promise<CompetitionClaim> | undefined;
+  const run = async () => {
+    session();
+    if (state === 'REJECTED') throw new Error('申报不能结束，请重新查询状态');
+    state = 'SUBMITTING';
+    try {
+      if (attempted) {
+        const current = await getMyCompetitionClaim(id);
+        session();
+        if (current.status !== 'PENDING') {
+          state = 'CONFIRMED';
+          return current; // A review winning the race is not a successful close.
+        }
+      }
+      attempted = true;
+      const current = await closeMyCompetitionClaim(id, body, key);
+      session();
+      state = 'CONFIRMED';
+      return current;
+    } catch (error) {
+      state = uncertain(error) ? 'UNKNOWN' : 'REJECTED';
+      throw error;
+    } finally {
+      running = undefined;
+    }
+  };
+  return {
+    get state() {
+      return state;
+    },
+    submit(): Promise<CompetitionClaim> {
+      if (running) return running;
+      running = run();
+      return running;
+    },
+  };
+}
+
 // One check-in/check-out intent per event. The server accepts each event at most once and
 // replays the original event for the same key; retries first read the current assignment so a
 // recorded event is confirmed from facts, never by resending a replacement time.
@@ -194,6 +288,7 @@ export function pointFileUploadOperation(input: FileDeclaration, filePath: strin
   const validateRegistration = (result: PointFile) => {
     if (
       result.proposalId ||
+      result.competitionClaimId ||
       !result.unboundExpiresAt ||
       result.fileName !== declaration.fileName ||
       result.kind !== declaration.kind ||

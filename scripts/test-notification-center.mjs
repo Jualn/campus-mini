@@ -1156,6 +1156,25 @@ await correctedClick.center.openNotification(correctedPoint);
 assert.equal(correctedClick.calls.read.length, 1);
 assert.equal(correctedClick.calls.navigate.length, 0);
 
+// Competition claim decisions reuse the same SYSTEM text snapshot and POINTS preference; no new target.
+for (const type of ['COMPETITION_CLAIM_APPROVED', 'COMPETITION_CLAIM_REJECTED']) {
+  const claimResult = item('claim-' + type, {
+    category: 'SYSTEM',
+    type,
+    subject: { type: 'COMPETITION_CLAIM', resourceId: 'claim-1' },
+    presentation: { title: '竞赛申报结果', body: '你提交的竞赛申报已完成审核，可进入申报记录查看处理说明。' },
+  });
+  const claimCard = model.toNotificationCard(claimResult);
+  assert.equal(claimCard.tone, 'system');
+  assert.equal(claimCard.layout, 'general');
+  assert.equal(claimCard.canNavigate, false);
+  assert.equal(claimCard.presentation.body, claimResult.presentation.body);
+  const claimClick = harness();
+  await claimClick.center.openNotification(claimResult);
+  assert.equal(claimClick.calls.read.length, 1);
+  assert.equal(claimClick.calls.navigate.length, 0);
+}
+
 // Consumer identity dedupe does not redefine the provider's Like occurrence rules.
 const firstLike = item('like-first', {
   type: 'POST_LIKED',

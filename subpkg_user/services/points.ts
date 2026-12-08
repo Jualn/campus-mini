@@ -1,5 +1,6 @@
-// Hand-maintained consumer: service-hours-r1 (Contracts ee90d3b).
-// Integer points applications/ledger/summary are retired; recognized service hours are the facts.
+// Hand-maintained consumer: Contracts 54c7af7 (service-hours, points, points-program).
+// Recognized service facts remain the source; personal points are plan-scoped queries.
+// The retired /points/service-summary surface is replaced by plans/summary/entries.
 import { httpWithMeta } from '../../utils/request';
 import { AuthError, HttpError, isNetworkError, isAuthError, isHttpError } from '../../utils/error';
 import { getCurrentIdentity, watchCurrentIdentity } from '../../actions/current-user';
@@ -10,7 +11,7 @@ import {
 } from '../../services/person-binding';
 
 export type ProposalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CLOSED';
-export type ServiceCategory = 'VOLUNTEERING' | 'DUTY_SERVICE';
+export type ServiceCategory = 'VOLUNTEERING' | 'DUTY_SERVICE' | 'SOCIAL_PRACTICE';
 export interface ServiceDateRange {
   from: string;
   through: string;
@@ -72,9 +73,9 @@ export interface ServiceRecord {
   occurrence: ServiceOccurrence;
   source: 'PARTICIPATION' | 'MANUAL' | 'IMPORT' | 'PROPOSAL';
   state: 'EFFECTIVE' | 'REVOKED';
+  // SOCIAL_PRACTICE attendance-only facts omit minutes; VOLUNTEERING/DUTY_SERVICE keep them.
   minutes?: number;
   version: string;
-  ruleVersion: 'service-hours-r1';
   recognizedAt: string;
 }
 export interface ServiceRecordRevision {
@@ -101,7 +102,8 @@ export interface ProposalCreate {
   category: ServiceCategory;
   kind: ProposalKind;
   target: ProposalTarget;
-  claimedMinutes: number;
+  // Optional: SOCIAL_PRACTICE may claim confirmed attendance without trusted minutes.
+  claimedMinutes?: number;
   description: string;
   fileIds?: string[];
 }
@@ -124,21 +126,6 @@ export interface ServiceProposal {
   submission: ProposalCreate;
   status: ProposalStatus;
   resolution?: ProposalDecision;
-}
-export interface ServiceMetrics {
-  volunteeringMinutes: number;
-  volunteeringCount: number;
-  volunteeringPoints: string;
-  dutyMinutes: number;
-  dutyCount: number;
-  dutyPoints: string;
-  totalPoints: string;
-}
-export interface ServiceMySummary {
-  ruleVersion: 'service-hours-r1';
-  evaluatedAt: string;
-  excludedPartialPeriodCount: number;
-  metrics: ServiceMetrics;
 }
 export interface CursorPage<T> {
   items: T[];
@@ -190,7 +177,9 @@ export interface PointFile extends FileDeclaration {
   fileId: string;
   ownerUserId: string;
   createdAt: string;
+  // Bound files carry exactly one of proposalId / competitionClaimId; unbound files expire.
   proposalId?: string;
+  competitionClaimId?: string;
   unboundExpiresAt?: string;
 }
 export interface PointFileCredentials {
@@ -208,6 +197,130 @@ export interface PointFileCredentials {
 export interface PointFileAccess {
   url: string;
   expiresAt: string;
+}
+
+// ---- Unified points program (contracts/api/{schemas,paths}/points-program.yaml) ----
+export type PointsProject =
+  | 'VOLUNTEERING'
+  | 'DUTY_SERVICE'
+  | 'LEARNING_TASK'
+  | 'SOCIAL_PRACTICE'
+  | 'COMPETITION';
+export type PointsQueryStatus = 'COUNTED' | 'PENDING' | 'NOT_COUNTED' | 'REVOKED';
+export type PointsReasonCode =
+  | 'PENDING_REVIEW'
+  | 'AWAITING_CALCULATION'
+  | 'LATE_NOT_ELIGIBLE'
+  | 'REJECTED'
+  | 'CLASSIFICATION_REQUIRED'
+  | 'RULE_NOT_APPLICABLE'
+  | 'COUNTED'
+  | 'INVALIDATED'
+  | 'OUTSIDE_PERIOD';
+export interface PointsPlanRevisionRef {
+  planId: string;
+  revisionId: string;
+}
+export interface PointsPlan {
+  planId: string;
+  organizationId: string;
+  name: string;
+  status: 'ACTIVE' | 'RETIRED';
+  version: string;
+  latestRevisionId?: string;
+}
+export interface PointsProjectSummary {
+  project: PointsProject;
+  points: string;
+  count: number;
+  minutes?: number;
+}
+export interface PointsSummary {
+  plan: PointsPlan;
+  period: ServiceDateRange;
+  personId: string;
+  evaluatedAt: string;
+  totalPoints: string;
+  projects: PointsProjectSummary[];
+}
+export type PointsEntrySource =
+  | { kind: 'LEARNING_TASK'; taskId: string; assignmentId: string; submissionId?: string }
+  | { kind: 'SERVICE_PARTICIPATION'; recordId: string; sessionId: string }
+  | { kind: 'COMPETITION'; recordId: string; claimId: string };
+export interface PointsEntryChange {
+  changedAt: string;
+  previousPoints?: string;
+  currentPoints?: string;
+  reason: string;
+}
+export interface PointsEntry {
+  entryId: string;
+  personId: string;
+  organizationId: string;
+  plan: PointsPlanRevisionRef;
+  project: PointsProject;
+  scopePeriod: ServiceDateRange;
+  source: PointsEntrySource;
+  state: PointsQueryStatus;
+  reasonCode: PointsReasonCode;
+  title: string;
+  statusText: string;
+  points?: string;
+  minutes?: number;
+  postedAt?: string;
+  previousPoints?: string;
+  changeReason?: string;
+  updatedAt: string;
+  version: string;
+  changes?: PointsEntryChange[];
+}
+export interface PointsIntakeOption {
+  project: 'VOLUNTEERING' | 'DUTY_SERVICE' | 'SOCIAL_PRACTICE' | 'COMPETITION';
+  organizationId: string;
+  plan: PointsPlanRevisionRef;
+  title: string;
+  intake: 'SERVICE_PROPOSAL' | 'COMPETITION_CLAIM';
+  evidenceRequirements?: string;
+  acceptedEventTypes?: string[];
+}
+export type CompetitionAward = 'PARTICIPATION' | 'SCHOOL' | 'PROVINCIAL' | 'NATIONAL_OR_ABOVE';
+export interface CompetitionEdition {
+  editionId: string;
+  organizationId: string;
+  name: string;
+  organizer: string;
+  edition: string;
+  discipline?: string;
+  eventType?: string;
+}
+export interface CompetitionClaimCreate {
+  organizationId: string;
+  plan: PointsPlanRevisionRef;
+  registeredEditionId?: string;
+  eventName?: string;
+  organizer?: string;
+  edition?: string;
+  discipline?: string;
+  occurredOn?: string;
+  claimedAward: CompetitionAward;
+  description: string;
+  fileIds: string[];
+  eventType?: string;
+}
+export interface CompetitionClaim {
+  claimId: string;
+  version: string;
+  personId: string;
+  submittedUserId: string;
+  submittedBindingId: string;
+  membershipId: string;
+  submittedAt: string;
+  submission: CompetitionClaimCreate;
+  status: ProposalStatus;
+  recordId?: string;
+  decidedByUserId?: string;
+  decidedAt?: string;
+  decisionReason?: string;
 }
 
 const base = '/v1/users/me/points';
@@ -330,7 +443,7 @@ function item(value: unknown): ServiceItem {
   const result: ServiceItem = {
     itemId: pointId(r.itemId),
     organizationId: pointId(r.organizationId),
-    category: enumOf(r.category, ['VOLUNTEERING', 'DUTY_SERVICE'] as const),
+    category: serviceCategory(r.category),
     title: text(r.title, 200),
     status: enumOf(r.status, ['ACTIVE', 'CANCELLED'] as const),
     createdAt: time(r.createdAt),
@@ -394,6 +507,10 @@ function assignment(value: unknown, personId: string): ServiceMyAssignment {
     invalid();
   return result;
 }
+const serviceCategories = ['VOLUNTEERING', 'DUTY_SERVICE', 'SOCIAL_PRACTICE'] as const;
+function serviceCategory(value: unknown): ServiceCategory {
+  return enumOf(value, serviceCategories);
+}
 function record(value: unknown, personId: string): ServiceRecord {
   const r = object(value);
   const pid = pointId(r.personId);
@@ -406,12 +523,11 @@ function record(value: unknown, personId: string): ServiceRecord {
     personId: pid,
     personDisplayName: text(r.personDisplayName, 200),
     organizationId: pointId(r.organizationId),
-    category: enumOf(r.category, ['VOLUNTEERING', 'DUTY_SERVICE'] as const),
+    category: serviceCategory(r.category),
     occurrence: occurrence(r.occurrence),
     source: enumOf(r.source, ['PARTICIPATION', 'MANUAL', 'IMPORT', 'PROPOSAL'] as const),
     state: enumOf(r.state, ['EFFECTIVE', 'REVOKED'] as const),
     version: text(r.version, 128),
-    ruleVersion: enumOf(r.ruleVersion, ['service-hours-r1'] as const),
     recognizedAt: time(r.recognizedAt),
   };
   if ('minutes' in r) result.minutes = integer(r.minutes, 1, 2147483647);
@@ -476,16 +592,16 @@ export function proposalBody(value: unknown): ProposalCreate {
   ]);
   const result: ProposalCreate = {
     organizationId: pointId(r.organizationId),
-    category: enumOf(r.category, ['VOLUNTEERING', 'DUTY_SERVICE'] as const),
+    category: serviceCategory(r.category),
     kind: enumOf(r.kind, [
       'MISSING_RECORD',
       'ATTENDANCE_EXCEPTION',
       'DURATION_CORRECTION',
     ] as const),
     target: proposalTarget(r.target),
-    claimedMinutes: integer(r.claimedMinutes, 1, 2147483647),
     description: text(r.description, 2000),
   };
+  if ('claimedMinutes' in r) result.claimedMinutes = integer(r.claimedMinutes, 1, 2147483647);
   // Normalize to an explicit array so the server echo compares deterministically.
   result.fileIds = proposalFileIds(r.fileIds);
   return result;
@@ -521,18 +637,6 @@ function proposal(value: unknown, personId: string): ServiceProposal {
     result.resolution = resolution;
   }
   return result;
-}
-function metrics(value: unknown): ServiceMetrics {
-  const r = object(value);
-  return {
-    volunteeringMinutes: integer(r.volunteeringMinutes, 0),
-    volunteeringCount: integer(r.volunteeringCount, 0),
-    volunteeringPoints: decimal(r.volunteeringPoints),
-    dutyMinutes: integer(r.dutyMinutes, 0),
-    dutyCount: integer(r.dutyCount, 0),
-    dutyPoints: decimal(r.dutyPoints),
-    totalPoints: decimal(r.totalPoints),
-  };
 }
 const mime = {
   VIDEO: ['video/mp4'],
@@ -573,7 +677,10 @@ function file(value: unknown, userId: string): PointFile {
   time(r.createdAt);
   if ('proposalId' in r) {
     pointId(r.proposalId);
-    absent(r, ['unboundExpiresAt']);
+    absent(r, ['unboundExpiresAt', 'competitionClaimId']);
+  } else if ('competitionClaimId' in r) {
+    pointId(r.competitionClaimId);
+    absent(r, ['unboundExpiresAt', 'proposalId']);
   } else {
     if (r.ownerUserId !== userId) invalid();
     time(r.unboundExpiresAt);
@@ -731,33 +838,13 @@ export function listMyServiceProposals(query: CursorQuery & { status?: ProposalS
     { ...page, ...(query.status ? { status: query.status } : {}) },
   );
 }
-export function getMyServicePointsSummary(query: DateRangeQuery = {}) {
-  only(object(query), ['from', 'through']);
-  const range = rangeQuery(query);
-  return read(
-    base + '/service-summary',
-    (v) => {
-      const r = object(v);
-      if (r.ruleVersion !== 'service-hours-r1') invalid();
-      time(r.evaluatedAt);
-      return {
-        ruleVersion: r.ruleVersion,
-        evaluatedAt: r.evaluatedAt,
-        excludedPartialPeriodCount: integer(r.excludedPartialPeriodCount, 0),
-        metrics: metrics(r.metrics),
-      } as ServiceMySummary;
-    },
-    range,
-  );
-}
 export function listMyServiceRecords(
   query: CursorQuery & DateRangeQuery & { category?: ServiceCategory } = {},
 ) {
   only(object(query), ['cursor', 'limit', 'from', 'through', 'category']);
   const page = cursorQuery(query),
     range = rangeQuery(query);
-  if (query.category !== undefined && !['VOLUNTEERING', 'DUTY_SERVICE'].includes(query.category))
-    invalid();
+  if (query.category !== undefined && !serviceCategories.includes(query.category)) invalid();
   return read(
     base + '/service-records',
     (v, _u, personId) => {
@@ -864,6 +951,351 @@ export const getMyPointFileAccess = (fileId: string) =>
     return { url: r.url, expiresAt: r.expiresAt } as PointFileAccess;
   });
 
+// ---- Unified points program consumers ----
+const pointsProjects = [
+  'VOLUNTEERING',
+  'DUTY_SERVICE',
+  'LEARNING_TASK',
+  'SOCIAL_PRACTICE',
+  'COMPETITION',
+] as const;
+const pointsReasonCodes = [
+  'PENDING_REVIEW',
+  'AWAITING_CALCULATION',
+  'LATE_NOT_ELIGIBLE',
+  'REJECTED',
+  'CLASSIFICATION_REQUIRED',
+  'RULE_NOT_APPLICABLE',
+  'COUNTED',
+  'INVALIDATED',
+  'OUTSIDE_PERIOD',
+] as const;
+const competitionAwards = ['PARTICIPATION', 'SCHOOL', 'PROVINCIAL', 'NATIONAL_OR_ABOVE'] as const;
+function planRef(value: unknown): PointsPlanRevisionRef {
+  const r = object(value);
+  only(r, ['planId', 'revisionId']);
+  return { planId: pointId(r.planId), revisionId: pointId(r.revisionId) };
+}
+function plan(value: unknown): PointsPlan {
+  const r = object(value);
+  const result: PointsPlan = {
+    planId: pointId(r.planId),
+    organizationId: pointId(r.organizationId),
+    name: text(r.name, 200),
+    status: enumOf(r.status, ['ACTIVE', 'RETIRED'] as const),
+    version: text(r.version, 128),
+  };
+  if ('latestRevisionId' in r) result.latestRevisionId = pointId(r.latestRevisionId);
+  return result;
+}
+function dateRange(value: unknown): ServiceDateRange {
+  const r = object(value);
+  only(r, ['from', 'through']);
+  const from = serviceDate(r.from),
+    through = serviceDate(r.through);
+  if (from > through) invalid();
+  return { from, through };
+}
+function projectSummary(value: unknown): PointsProjectSummary {
+  const r = object(value);
+  const result: PointsProjectSummary = {
+    project: enumOf(r.project, pointsProjects),
+    points: decimal(r.points),
+    count: integer(r.count, 0),
+  };
+  if ('minutes' in r) result.minutes = integer(r.minutes, 0);
+  return result;
+}
+function entrySource(value: unknown): PointsEntrySource {
+  const r = object(value);
+  if (r.kind === 'LEARNING_TASK') {
+    only(r, ['kind', 'taskId', 'assignmentId', 'submissionId']);
+    const result: PointsEntrySource = {
+      kind: 'LEARNING_TASK',
+      taskId: pointId(r.taskId),
+      assignmentId: pointId(r.assignmentId),
+    };
+    if ('submissionId' in r) result.submissionId = pointId(r.submissionId);
+    return result;
+  }
+  if (r.kind === 'SERVICE_PARTICIPATION') {
+    only(r, ['kind', 'recordId', 'sessionId']);
+    return {
+      kind: 'SERVICE_PARTICIPATION',
+      recordId: pointId(r.recordId),
+      sessionId: pointId(r.sessionId),
+    };
+  }
+  if (r.kind !== 'COMPETITION') return invalid();
+  only(r, ['kind', 'recordId', 'claimId']);
+  return { kind: 'COMPETITION', recordId: pointId(r.recordId), claimId: pointId(r.claimId) };
+}
+function entryChange(value: unknown): PointsEntryChange {
+  const r = object(value);
+  const result: PointsEntryChange = { changedAt: time(r.changedAt), reason: text(r.reason, 2000) };
+  if ('previousPoints' in r) result.previousPoints = decimal(r.previousPoints);
+  if ('currentPoints' in r) result.currentPoints = decimal(r.currentPoints);
+  return result;
+}
+function entry(value: unknown, personId: string): PointsEntry {
+  const r = object(value);
+  const pid = pointId(r.personId);
+  if (pid !== personId) invalid();
+  const result: PointsEntry = {
+    entryId: pointId(r.entryId),
+    personId: pid,
+    organizationId: pointId(r.organizationId),
+    plan: planRef(r.plan),
+    project: enumOf(r.project, pointsProjects),
+    scopePeriod: dateRange(r.scopePeriod),
+    source: entrySource(r.source),
+    state: enumOf(r.state, ['COUNTED', 'PENDING', 'NOT_COUNTED', 'REVOKED'] as const),
+    reasonCode: enumOf(r.reasonCode, pointsReasonCodes),
+    title: text(r.title, 200),
+    statusText: text(r.statusText, 200),
+    updatedAt: time(r.updatedAt),
+    version: text(r.version, 128),
+  };
+  if ('points' in r) result.points = decimal(r.points);
+  if ('minutes' in r) result.minutes = integer(r.minutes, 0);
+  if ('postedAt' in r) result.postedAt = time(r.postedAt);
+  if ('previousPoints' in r) result.previousPoints = decimal(r.previousPoints);
+  if ('changeReason' in r) result.changeReason = text(r.changeReason, 2000);
+  if ('changes' in r) {
+    if (!Array.isArray(r.changes)) invalid();
+    result.changes = (r.changes as unknown[]).map(entryChange);
+  }
+  return result;
+}
+function intakeOption(value: unknown): PointsIntakeOption {
+  const r = object(value);
+  const result: PointsIntakeOption = {
+    project: enumOf(r.project, [
+      'VOLUNTEERING',
+      'DUTY_SERVICE',
+      'SOCIAL_PRACTICE',
+      'COMPETITION',
+    ] as const),
+    organizationId: pointId(r.organizationId),
+    plan: planRef(r.plan),
+    title: text(r.title, 200),
+    intake: enumOf(r.intake, ['SERVICE_PROPOSAL', 'COMPETITION_CLAIM'] as const),
+  };
+  if ('evidenceRequirements' in r) result.evidenceRequirements = text(r.evidenceRequirements, 2000);
+  if ('acceptedEventTypes' in r) {
+    if (!Array.isArray(r.acceptedEventTypes)) invalid();
+    const types = (r.acceptedEventTypes as unknown[]).map((item) => text(item, 120));
+    if (new Set(types).size !== types.length) invalid();
+    result.acceptedEventTypes = types;
+  }
+  return result;
+}
+function edition(value: unknown): CompetitionEdition {
+  const r = object(value);
+  const result: CompetitionEdition = {
+    editionId: pointId(r.editionId),
+    organizationId: pointId(r.organizationId),
+    name: text(r.name, 200),
+    organizer: text(r.organizer, 200),
+    edition: text(r.edition, 200),
+  };
+  if ('discipline' in r) result.discipline = text(r.discipline, 200);
+  if ('eventType' in r) result.eventType = text(r.eventType, 120);
+  return result;
+}
+export function claimBody(value: unknown): CompetitionClaimCreate {
+  const r = object(value);
+  only(r, [
+    'organizationId',
+    'plan',
+    'registeredEditionId',
+    'eventName',
+    'organizer',
+    'edition',
+    'discipline',
+    'occurredOn',
+    'claimedAward',
+    'description',
+    'fileIds',
+    'eventType',
+  ]);
+  if (!Array.isArray(r.fileIds) || r.fileIds.length < 1 || r.fileIds.length > 9) invalid();
+  const fileIds = (r.fileIds as unknown[]).map(pointId);
+  if (new Set(fileIds).size !== fileIds.length) invalid();
+  // Fixed key order keeps the server echo comparison deterministic.
+  const result: CompetitionClaimCreate = {
+    organizationId: pointId(r.organizationId),
+    plan: planRef(r.plan),
+    claimedAward: enumOf(r.claimedAward, competitionAwards),
+    description: text(r.description, 2000),
+    fileIds,
+  };
+  if ('registeredEditionId' in r) {
+    result.registeredEditionId = pointId(r.registeredEditionId);
+    absent(r, ['eventName', 'organizer', 'edition', 'discipline']);
+  } else {
+    result.eventName = text(r.eventName, 200);
+    result.organizer = text(r.organizer, 200);
+    result.edition = text(r.edition, 200);
+    if ('discipline' in r) result.discipline = text(r.discipline, 200);
+  }
+  if ('occurredOn' in r) result.occurredOn = serviceDate(r.occurredOn);
+  if ('eventType' in r) result.eventType = text(r.eventType, 120);
+  return result;
+}
+function claim(value: unknown, personId: string): CompetitionClaim {
+  const r = object(value);
+  const pid = pointId(r.personId);
+  if (pid !== personId) invalid();
+  const result: CompetitionClaim = {
+    claimId: pointId(r.claimId),
+    version: text(r.version, 128),
+    personId: pid,
+    submittedUserId: pointId(r.submittedUserId),
+    submittedBindingId: pointId(r.submittedBindingId),
+    membershipId: pointId(r.membershipId),
+    submittedAt: time(r.submittedAt),
+    submission: claimBody(r.submission),
+    status: enumOf(r.status, ['PENDING', 'APPROVED', 'REJECTED', 'CLOSED'] as const),
+  };
+  if ('recordId' in r) result.recordId = pointId(r.recordId);
+  if ('decidedByUserId' in r) result.decidedByUserId = pointId(r.decidedByUserId);
+  if ('decidedAt' in r) result.decidedAt = time(r.decidedAt);
+  if ('decisionReason' in r) result.decisionReason = text(r.decisionReason, 2000);
+  return result;
+}
+function requiredRange(query: { from: string; through: string }) {
+  const from = serviceDate(query.from),
+    through = serviceDate(query.through);
+  if (from > through) throw new Error('起始日不能晚于截止日');
+  return { from, through };
+}
+export function listMyPointsPlans(query: CursorQuery = {}) {
+  only(object(query), ['cursor', 'limit']);
+  const page = cursorQuery(query);
+  return read(base + '/plans', (v) => cursorPage(v, page.limit, plan), page);
+}
+export function getMyPointsSummary(planId: string, query: { from: string; through: string }) {
+  only(object(query), ['from', 'through']);
+  const id = pointId(planId),
+    range = requiredRange(query);
+  return read(
+    `${base}/plans/${encodeURIComponent(id)}/summary`,
+    (v, _u, personId) => {
+      const r = object(v);
+      const result: PointsSummary = {
+        plan: plan(r.plan),
+        period: dateRange(r.period),
+        personId: pointId(r.personId),
+        evaluatedAt: time(r.evaluatedAt),
+        totalPoints: decimal(r.totalPoints),
+        projects: Array.isArray(r.projects)
+          ? (r.projects as unknown[]).map(projectSummary)
+          : invalid(),
+      };
+      if (result.personId !== personId || result.plan.planId !== id) invalid();
+      return result;
+    },
+    range,
+  );
+}
+export function listMyPointsEntries(
+  planId: string,
+  query: CursorQuery & { from: string; through: string; project?: PointsProject },
+) {
+  const id = pointId(planId);
+  only(object(query), ['cursor', 'limit', 'from', 'through', 'project']);
+  const page = cursorQuery(query),
+    range = requiredRange(query);
+  if (query.project !== undefined && !pointsProjects.includes(query.project)) invalid();
+  return read(
+    `${base}/plans/${encodeURIComponent(id)}/entries`,
+    (v, _u, personId) => {
+      const result = cursorPage(v, page.limit, (item) => entry(item, personId));
+      if (result.items.some((item) => item.plan.planId !== id)) invalid();
+      if (query.project && result.items.some((item) => item.project !== query.project)) invalid();
+      return result;
+    },
+    { ...page, ...range, ...(query.project ? { project: query.project } : {}) },
+  );
+}
+export const getMyPointsEntry = (planId: string, entryId: string) => {
+  const id = pointId(planId),
+    eid = pointId(entryId);
+  return read(
+    `${base}/plans/${encodeURIComponent(id)}/entries/${encodeURIComponent(eid)}`,
+    (v, _u, personId) => {
+      const result = entry(v, personId);
+      if (result.entryId !== eid || result.plan.planId !== id) invalid();
+      return result;
+    },
+  );
+};
+export function listMyPointsIntakeOptions(organizationId: string, query: CursorQuery = {}) {
+  const org = pointId(organizationId);
+  only(object(query), ['cursor', 'limit']);
+  const page = cursorQuery(query);
+  return read(
+    base + '/intake-options',
+    (v) => {
+      const result = cursorPage(v, page.limit, intakeOption);
+      if (result.items.some((item) => item.organizationId !== org)) invalid();
+      return result;
+    },
+    { ...page, organizationId: org },
+  );
+}
+export function listClaimableCompetitionEditions(organizationId: string, query: CursorQuery = {}) {
+  const org = pointId(organizationId);
+  only(object(query), ['cursor', 'limit']);
+  const page = cursorQuery(query);
+  return read(
+    base + '/competition-editions',
+    (v) => {
+      const result = cursorPage(v, page.limit, edition);
+      if (result.items.some((item) => item.organizationId !== org)) invalid();
+      return result;
+    },
+    { ...page, organizationId: org },
+  );
+}
+export function listMyCompetitionClaims(query: CursorQuery = {}) {
+  only(object(query), ['cursor', 'limit']);
+  const page = cursorQuery(query);
+  return read(
+    base + '/competition-claims',
+    (v, _u, personId) => cursorPage(v, page.limit, (item) => claim(item, personId)),
+    page,
+  );
+}
+export function createCompetitionClaim(input: CompetitionClaimCreate, key: string) {
+  const body = claimBody(input);
+  return write(base + '/competition-claims', body, key, 201, (v, _u, p) => {
+    const result = claim(v, p);
+    // The server echo must preserve the submitted intent; array order is meaningful.
+    if (JSON.stringify(result.submission) !== JSON.stringify(body)) invalid();
+    return result;
+  });
+}
+export const getMyCompetitionClaim = (claimId: string) =>
+  read(`${base}/competition-claims/${encodeURIComponent(pointId(claimId))}`, (v, _u, p) => {
+    const result = claim(v, p);
+    if (result.claimId !== claimId) invalid();
+    return result;
+  });
+export const closeMyCompetitionClaim = (claimId: string, body: { reason: string }, key: string) =>
+  write(
+    `${base}/competition-claims/${encodeURIComponent(pointId(claimId))}:close`,
+    proposalCloseBody(body),
+    key,
+    200,
+    (v, _u, p) => {
+      const result = claim(v, p);
+      if (result.claimId !== claimId || result.status !== 'CLOSED') invalid();
+      return result;
+    },
+  );
+
 // Keep the original shared error instance/status/type; this supplies presentation only.
 export function pointsErrorMessage(error: unknown): string {
   if (isAuthError(error)) return '请重新登录后查询操作结果';
@@ -882,10 +1314,15 @@ export function pointsErrorMessage(error: unknown): string {
       '/problems/service-duplicate-record': '检测到相同服务事实，请先核对已有记录',
       '/problems/service-idempotency-conflict': '本次操作内容冲突，请保留原操作并核查',
       '/problems/service-operation-in-progress': '本次操作仍在处理中，请稍后查询或使用原操作重试',
+      '/problems/points-state-conflict': '当前状态不允许该操作，请刷新查询最新事实',
+      '/problems/points-stale-version': '积分事实版本已更新，请核对最新结果后重新操作',
+      '/problems/points-classification-unresolved': '该事实的计分归类待核定，暂不计分',
+      '/problems/points-policy-mismatch': '当前方案或受理范围不适用，请刷新资格与方案选项',
+      '/problems/competition-record-conflict': '检测到相同赛事届次事实冲突，请先核对已有认定',
     };
     if (messages[error.problemType ?? '']) return messages[error.problemType ?? ''];
-    if (error.statusCode === 404) return '记录、提议或材料不存在、不可访问或已过期';
-    if (error.statusCode === 403) return '没有访问该记录、提议或证明材料的权限';
+    if (error.statusCode === 404) return '记录、提议、申报或材料不存在、不可访问或已过期';
+    if (error.statusCode === 403) return '没有访问该记录、提议、申报或证明材料的权限';
     return error.userMessage;
   }
   return '操作结果未确认，请保留本次操作后重新查询';

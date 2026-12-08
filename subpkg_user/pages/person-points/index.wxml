@@ -1,33 +1,22 @@
-<page-navigation title="{{recordId ? '时长认定历史' : '我的积分'}}" surface="page" />
+<page-navigation title="{{recordId ? '时长认定历史' : entryId ? '积分明细' : '我的积分'}}" surface="page" />
 <view class="points-page">
-  <view class="balance-sheet {{recordId ? 'balance-sheet--scoped' : ''}}">
+  <view class="balance-sheet {{recordId || entryId ? 'balance-sheet--scoped' : ''}}">
     <view class="balance-sheet__binding" aria-hidden="true" />
     <block wx:if="{{summary}}">
-      <text class="balance-sheet__label">合计积分</text>
+      <text class="balance-sheet__label">{{summary.planName}}{{summary.planStatus === 'RETIRED' ? '（已停用）' : ''}} · {{summary.periodText}}</text>
       <view class="balance-sheet__balance">
-        <text class="balance-sheet__number">{{summary.metrics.totalPoints}}</text>
+        <text class="balance-sheet__number">{{summary.totalPoints}}</text>
         <text class="balance-sheet__unit">分</text>
       </view>
-      <text class="balance-sheet__caption">按已认定有效服务时长折算，次数独立累计</text>
+      <text class="balance-sheet__caption">按所选方案与业务期间计算，分数以服务端结果为准</text>
 
       <view class="balance-sheet__stats">
-        <view class="balance-sheet__stat">
-          <text class="balance-sheet__stat-label">志愿服务</text>
-          <text class="balance-sheet__stat-value balance-sheet__stat-value--credit">{{summary.metrics.volunteeringPoints}} 分</text>
-          <text class="balance-sheet__stat-meta">{{summary.metrics.volunteeringMinutes}} 分钟 · {{summary.metrics.volunteeringCount}} 次</text>
-        </view>
-        <view class="balance-sheet__stat">
-          <text class="balance-sheet__stat-label">办公室值班</text>
-          <text class="balance-sheet__stat-value balance-sheet__stat-value--credit">{{summary.metrics.dutyPoints}} 分</text>
-          <text class="balance-sheet__stat-meta">{{summary.metrics.dutyMinutes}} 分钟 · {{summary.metrics.dutyCount}} 次</text>
+        <view wx:for="{{summary.projects}}" wx:key="project" class="balance-sheet__stat">
+          <text class="balance-sheet__stat-label">{{item.projectLabel}}</text>
+          <text class="balance-sheet__stat-value balance-sheet__stat-value--credit">{{item.points}} 分</text>
+          <text class="balance-sheet__stat-meta">{{item.metaText}}</text>
         </view>
         <text class="balance-sheet__updated">更新于 {{summary.evaluatedAtText}}</text>
-      </view>
-      <view wx:if="{{summary.partialHint}}" class="points-notice points-notice--warning balance-sheet__partial">
-        <text class="points-notice__mark" aria-hidden="true">!</text>
-        <view class="points-notice__body">
-          <text class="points-notice__text">{{summary.partialHint}}</text>
-        </view>
       </view>
     </block>
     <block wx:elif="{{history}}">
@@ -35,14 +24,48 @@
       <text class="balance-sheet__scoped-title">{{history.record.itemTitle}}</text>
       <text class="balance-sheet__scoped-description">{{history.record.occurrenceText}} · {{history.record.minutesText}} 分钟</text>
     </block>
+    <block wx:elif="{{entry}}">
+      <text class="balance-sheet__label">{{entry.projectLabel}} · {{entry.statusText}}</text>
+      <text class="balance-sheet__scoped-title">{{entry.title}}</text>
+      <text class="balance-sheet__scoped-description">{{entry.periodText}} · {{entry.pointsText}} 分</text>
+    </block>
     <block wx:else>
-      <text class="balance-sheet__label">{{recordId ? '时长认定历史' : '人员服务时长账簿' }}</text>
-      <text class="balance-sheet__scoped-title">{{recordId ? '认定、更正与撤销，都记在这里' : '每一分，都有清楚的来路'}}</text>
-      <text class="balance-sheet__scoped-description">{{recordId ? '这里只显示当前记录的完整认定历史。' : '查看分类积分、有效时长明细，以及每一份提议的审核进度。'}}</text>
+      <text class="balance-sheet__label">{{recordId ? '时长认定历史' : entryId ? '积分明细' : '人员积分账簿'}}</text>
+      <text class="balance-sheet__scoped-title">{{recordId ? '认定、更正与撤销，都记在这里' : entryId ? '每一分的来路与变化' : '每一分，都有清楚的来路'}}</text>
+      <text class="balance-sheet__scoped-description">{{recordId ? '这里只显示当前记录的完整认定历史。' : entryId ? '这里只显示当前明细的计分依据与更正历史。' : '选择计分方案与期间，查看积分汇总、计分明细和时长记录。'}}</text>
     </block>
   </view>
 
-  <view wx:if="{{!recordId}}" class="overview-actions">
+  <view wx:if="{{!recordId && !entryId && state === 'bound'}}" class="points-query">
+    <picker
+      class="points-query__picker"
+      mode="selector"
+      range="{{plans}}"
+      range-key="label"
+      value="{{planIndex}}"
+      disabled="{{loading || !plans.length}}"
+      bindchange="choosePlan"
+    >
+      <view class="points-query__field">
+        <text class="points-query__label">计分方案</text>
+        <text class="points-query__value">{{planIndex >= 0 ? plans[planIndex].label : '暂无计分方案'}}</text>
+        <ui-icon name="chevron-right" size="sm" />
+      </view>
+    </picker>
+    <view class="points-query__period">
+      <picker mode="date" value="{{periodFrom}}" disabled="{{loading}}" bindchange="choosePeriodFrom">
+        <view class="points-query__date">{{periodFrom}}</view>
+      </picker>
+      <text class="points-query__separator">~</text>
+      <picker mode="date" value="{{periodThrough}}" disabled="{{loading}}" bindchange="choosePeriodThrough">
+        <view class="points-query__date">{{periodThrough}}</view>
+      </picker>
+    </view>
+    <text wx:if="{{periodError}}" class="points-query__error">{{periodError}}</text>
+    <text wx:if="{{planTruncated}}" class="points-query__hint">方案较多，仅显示前 100 个</text>
+  </view>
+
+  <view wx:if="{{!recordId && !entryId}}" class="overview-actions">
     <navigator class="points-button points-button--primary overview-action" hover-class="points-button--hover" url="/subpkg_user/pages/points-apply/index">
       <view class="overview-action__copy">
         <text class="overview-action__title">新建提议</text>
@@ -50,14 +73,21 @@
       </view>
       <text class="overview-action__mark" aria-hidden="true">＋</text>
     </navigator>
-    <navigator class="points-button points-button--plain overview-action" hover-class="points-button--hover" url="/subpkg_user/pages/points-applications/index">
+    <navigator class="points-button points-button--plain overview-action" hover-class="points-button--hover" url="/subpkg_user/pages/competition-claim/index">
       <view class="overview-action__copy">
-        <text class="overview-action__title">提议记录</text>
-        <text class="overview-action__description">查看审核进度</text>
+        <text class="overview-action__title">竞赛申报</text>
+        <text class="overview-action__description">参赛经历或获奖</text>
       </view>
       <ui-icon name="chevron-right" size="sm" />
     </navigator>
-    <navigator class="points-button points-button--plain overview-action overview-action--wide" hover-class="points-button--hover" url="/subpkg_user/pages/service-assignments/index">
+    <navigator class="points-button points-button--plain overview-action" hover-class="points-button--hover" url="/subpkg_user/pages/points-applications/index">
+      <view class="overview-action__copy">
+        <text class="overview-action__title">申报记录</text>
+        <text class="overview-action__description">时长提议与竞赛申报进度</text>
+      </view>
+      <ui-icon name="chevron-right" size="sm" />
+    </navigator>
+    <navigator class="points-button points-button--plain overview-action" hover-class="points-button--hover" url="/subpkg_user/pages/service-assignments/index">
       <view class="overview-action__copy">
         <text class="overview-action__title">我的服务安排</text>
         <text class="overview-action__description">场次签到与签退</text>
@@ -69,15 +99,15 @@
   <load-state
     wx:if="{{loading && state === 'loading'}}"
     mode="loading"
-    title="正在翻开服务时长账簿"
-    description="正在同步分类积分与时长明细"
+    title="正在翻开积分账簿"
+    description="正在同步方案积分与计分明细"
     fill-viewport
     viewport-offset="480"
   />
   <load-state
     wx:elif="{{state === 'error'}}"
     mode="error"
-    title="服务时长暂时无法确认"
+    title="积分暂时无法确认"
     description="{{error}}"
     action-text="重新查询"
     bind:action="refresh"
@@ -88,7 +118,7 @@
   <view wx:elif="{{state === 'unbound' || state === 'unavailable'}}" class="points-surface identity-state">
     <view class="identity-state__icon"><ui-icon name="user" size="xl" /></view>
     <text class="identity-state__title">{{state === 'unbound' ? '先关联人员档案' : '人员档案当前不可用'}}</text>
-    <text class="identity-state__description">{{state === 'unbound' ? '关联有效人员档案后，才能查看本人服务时长与完整明细。' : '暂时不能读取人员账簿，请联系管理员核实档案状态。'}}</text>
+    <text class="identity-state__description">{{state === 'unbound' ? '关联有效人员档案后，才能查看本人积分与完整明细。' : '暂时不能读取人员账簿，请联系管理员核实档案状态。'}}</text>
     <navigator wx:if="{{state === 'unbound'}}" class="points-button points-button--primary identity-state__button" url="/subpkg_user/pages/party-identity/index">关联人员档案</navigator>
     <button wx:else class="points-button points-button--plain identity-state__button" bindtap="refresh" disabled="{{loading}}">重新查询</button>
   </view>
@@ -124,8 +154,167 @@
     </view>
   </block>
 
-  <block wx:elif="{{state === 'bound'}}">
+  <block wx:elif="{{state === 'bound' && entryId && entry}}">
     <view class="points-section">
+      <view class="points-section__heading">
+        <view class="points-section__heading-copy">
+          <text class="points-section__title">计分依据</text>
+          <text class="points-section__description">状态、来源与最近更正以服务端事实为准</text>
+        </view>
+        <button class="points-text-button" bindtap="refresh" disabled="{{loading}}">{{loading ? '同步中' : '刷新'}}</button>
+      </view>
+      <load-state wx:if="{{error}}" mode="error" variant="inline" description="{{error}}" action-text="重新查询" bind:action="refresh" />
+      <view class="points-surface ledger-book">
+        <view class="ledger-row">
+          <view class="ledger-row__top">
+            <view class="ledger-row__kind">
+              <text class="ledger-row__kind-label">{{entry.statusText}}</text>
+            </view>
+            <view class="ledger-row__delta {{entry.state === 'COUNTED' ? 'ledger-row__delta--credit' : ''}}">
+              <text class="ledger-row__delta-value">{{entry.pointsText}}</text>
+              <text class="ledger-row__delta-unit">分</text>
+            </view>
+          </view>
+          <view class="record-row__meta">
+            <text class="points-status points-status--{{entry.stateTone}}">{{entry.projectLabel}}</text>
+            <text class="record-row__occurrence">{{entry.periodText}}</text>
+            <text wx:if="{{entry.minutes !== undefined}}" class="record-row__occurrence">{{entry.minutes}} 分钟</text>
+          </view>
+          <view class="ledger-row__detail">
+            <text class="ledger-row__label">来源</text>
+            <text class="ledger-row__detail-text">{{entry.sourceKindLabel}}</text>
+          </view>
+          <view wx:if="{{entry.postedAtText}}" class="ledger-row__detail">
+            <text class="ledger-row__label">入账时间</text>
+            <text class="ledger-row__detail-text">{{entry.postedAtText}}</text>
+          </view>
+          <view wx:if="{{entry.changeReason}}" class="ledger-row__detail">
+            <text class="ledger-row__label">最近变化</text>
+            <text class="ledger-row__detail-text points-text" selectable>{{entry.previousPoints}} → {{entry.pointsText}} 分 · {{entry.changeReason}}</text>
+          </view>
+          <text class="ledger-row__time">更新于 {{entry.updatedAtText}}</text>
+          <button class="points-button points-button--plain points-button--compact entry-source-button" bindtap="openEntrySource">查看来源业务</button>
+        </view>
+        <view wx:for="{{entry.changes}}" wx:key="changedAt" class="ledger-row">
+          <view class="ledger-row__top">
+            <view class="ledger-row__kind">
+              <text class="ledger-row__kind-label">计分更正</text>
+            </view>
+            <view class="ledger-row__delta">
+              <text class="ledger-row__delta-value">{{item.previousText}} → {{item.currentText}}</text>
+              <text class="ledger-row__delta-unit">分</text>
+            </view>
+          </view>
+          <view class="ledger-row__detail">
+            <text class="ledger-row__label">原因</text>
+            <text class="ledger-row__detail-text points-text" selectable>{{item.reason}}</text>
+          </view>
+          <text class="ledger-row__time">{{item.changedAtText}}</text>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <block wx:elif="{{state === 'bound'}}">
+    <view class="ledger-tabs" role="tablist" aria-label="积分视图切换">
+      <button
+        class="ledger-tab {{tab === 'entries' ? 'ledger-tab--active' : ''}}"
+        data-tab="entries"
+        bindtap="switchTab"
+        hover-class="ledger-tab--hover"
+        role="tab"
+        aria-selected="{{tab === 'entries'}}"
+      >积分明细</button>
+      <button
+        class="ledger-tab {{tab === 'records' ? 'ledger-tab--active' : ''}}"
+        data-tab="records"
+        bindtap="switchTab"
+        hover-class="ledger-tab--hover"
+        role="tab"
+        aria-selected="{{tab === 'records'}}"
+      >时长记录</button>
+    </view>
+
+    <view wx:if="{{tab === 'entries'}}" class="points-section">
+      <view class="points-section__heading">
+        <view class="points-section__heading-copy">
+          <text class="points-section__title">计分明细</text>
+          <text class="points-section__description">计分、待核对与撤销依据分别保留，点击查看明细</text>
+        </view>
+        <button class="points-text-button" bindtap="refresh" disabled="{{loading}}">{{loading ? '同步中' : '刷新'}}</button>
+      </view>
+
+      <view wx:if="{{!plans.length}}" class="points-notice points-notice--warning">
+        <text class="points-notice__mark" aria-hidden="true">!</text>
+        <view class="points-notice__body">
+          <text class="points-notice__text">暂无可查看的计分方案；方案发布或产生计分事实后会在这里显示。时长记录仍可查看。</text>
+        </view>
+      </view>
+
+      <view class="filter-chips" role="tablist" aria-label="按计分项目筛选">
+        <button
+          wx:for="{{entryFilters}}"
+          wx:key="*this"
+          class="filter-chip {{entryFilter === index ? 'filter-chip--active' : ''}}"
+          data-index="{{index}}"
+          bindtap="selectEntryFilter"
+          hover-class="filter-chip--hover"
+          role="tab"
+          aria-selected="{{entryFilter === index}}"
+          aria-label="筛选{{item}}{{entryFilter === index ? '，当前已选' : ''}}"
+        >{{item}}</button>
+      </view>
+
+      <load-state wx:if="{{error}}" mode="error" variant="inline" description="{{error}}" action-text="重新查询" bind:action="refresh" />
+      <view wx:if="{{loading && entries.length}}" class="points-refresh-hint">
+        <view class="points-refresh-hint__dot" />
+        <text>正在同步最新明细，已显示内容仍可查看</text>
+      </view>
+
+      <load-state
+        wx:if="{{!loading && !error && !entries.length}}"
+        mode="empty"
+        variant="section"
+        title="{{!plans.length ? '暂无计分方案' : entryFilter === 0 ? '该期间还没有计分依据' : '当前项目下没有计分依据'}}"
+        description="计分事实经认定或审核后，会在这里留下完整依据。"
+      />
+
+      <view wx:if="{{entries.length}}" class="points-surface ledger-book">
+        <button
+          wx:for="{{entries}}"
+          wx:key="entryId"
+          class="ledger-row record-row"
+          data-id="{{item.entryId}}"
+          bindtap="openEntry"
+          hover-class="record-row--hover"
+          aria-label="{{item.title}}，{{item.statusText}}，{{item.pointsText}}分，查看计分明细"
+        >
+          <view class="ledger-row__top">
+            <view class="ledger-row__kind">
+              <text class="ledger-row__kind-label">{{item.title}}</text>
+            </view>
+            <view class="ledger-row__delta {{item.state === 'COUNTED' ? 'ledger-row__delta--credit' : ''}}">
+              <text class="ledger-row__delta-value">{{item.pointsText}}</text>
+              <text class="ledger-row__delta-unit">分</text>
+            </view>
+          </view>
+          <view class="record-row__meta">
+            <text class="points-status points-status--{{item.stateTone}}">{{item.statusText}}</text>
+            <text class="record-row__category">{{item.projectLabel}}</text>
+            <text class="record-row__occurrence">{{item.periodText}}</text>
+          </view>
+          <text class="ledger-row__time">更新于 {{item.updatedAtText}}</text>
+        </button>
+      </view>
+
+      <view class="points-list-footer">
+        <load-state wx:if="{{moreError}}" mode="error" variant="inline" description="{{moreError}}" action-text="重试加载" bind:action="more" />
+        <button wx:elif="{{hasMore}}" class="points-button points-button--plain points-button--compact" loading="{{loading}}" disabled="{{loading}}" bindtap="more">加载更多明细</button>
+        <text wx:elif="{{entries.length && !loading}}" class="points-list-footer__text">已显示全部 {{entries.length}} 条明细</text>
+      </view>
+    </view>
+
+    <view wx:else class="points-section">
       <view class="points-section__heading">
         <view class="points-section__heading-copy">
           <text class="points-section__title">时长明细</text>
@@ -134,17 +323,17 @@
         <button class="points-text-button" bindtap="refresh" disabled="{{loading}}">{{loading ? '同步中' : '刷新'}}</button>
       </view>
 
-      <view class="filter-chips" role="tablist" aria-label="按计分项目筛选">
+      <view class="filter-chips" role="tablist" aria-label="按服务类别筛选">
         <button
-          wx:for="{{filters}}"
+          wx:for="{{recordFilters}}"
           wx:key="*this"
-          class="filter-chip {{filter === index ? 'filter-chip--active' : ''}}"
+          class="filter-chip {{recordFilter === index ? 'filter-chip--active' : ''}}"
           data-index="{{index}}"
-          bindtap="selectFilter"
+          bindtap="selectRecordFilter"
           hover-class="filter-chip--hover"
           role="tab"
-          aria-selected="{{filter === index}}"
-          aria-label="筛选{{item}}{{filter === index ? '，当前已选' : ''}}"
+          aria-selected="{{recordFilter === index}}"
+          aria-label="筛选{{item}}{{recordFilter === index ? '，当前已选' : ''}}"
         >{{item}}</button>
       </view>
 
@@ -158,7 +347,7 @@
         wx:if="{{!loading && !error && !records.length}}"
         mode="empty"
         variant="section"
-        title="{{filter === 0 ? '账簿里还没有时长记录' : '当前项目下没有时长记录'}}"
+        title="{{recordFilter === 0 ? '账簿里还没有时长记录' : '当前类别下没有时长记录'}}"
         description="服务时长经认定后，会在这里留下完整记录。"
       />
 

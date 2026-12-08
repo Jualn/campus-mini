@@ -103,6 +103,41 @@ assert.throws(() => state.selectedFile('a.mp4', '/tmp/a', 1, ['IMAGE']));
 assert.throws(() => state.selectedFile('a.pdf', '/tmp/a', 10485761, ['PDF']));
 assert.equal(state.selectedFile('a.pdf', '/tmp/a', 10, ['PDF']).status, '待上传');
 
+// Credit projection, effective personal deadline and supplement windows are server-owned facts.
+const credited = make({ configurationVersion: 'cfg-1', allowSupplement: true, credit: { planId: 'plan-1', revisionId: 'rev-1', period: { from: '2026-01-01', through: '2026-12-31' } } }, { effectiveFirstDeadline: '2099-11-01T00:00:00+08:00', creditResult: { state: 'COUNTED', statusText: '计 1.00 分', entryId: 'entry-1', points: '1.00' }, firstSubmissionWindow: { kind: 'FIRST_SUBMISSION', endsAt: '2099-11-01T00:00:00+08:00', creditEligible: true, reason: '漏发补开' } });
+assert.equal(state.presentation(credited).creditText, '计 1.00 分');
+assert.equal(state.presentation(credited).creditPoints, '1.00');
+assert.equal(state.presentation(credited).creditTone, 'success');
+assert.match(state.presentation(credited).windowText, /补开/);
+assert.match(state.presentation(credited).windowText, /可计分/);
+assert.equal(state.presentation(credited).deadline, credited.assignment.effectiveFirstDeadline);
+assert.equal(state.presentation(credited).creditConfigured, true);
+const pendingCredit = make({}, { creditResult: { state: 'PENDING', statusText: '计分待更新' } });
+assert.equal(state.presentation(pendingCredit).creditTone, 'warning');
+assert.equal(state.presentation(pendingCredit).creditPoints, '');
+const noSupplement = make({ allowSupplement: false }, { progress: 'REJECTED', displayStatus: 'RESUBMISSION_REQUIRED', supplementDeadline: '2099-11-02T00:00:00Z' });
+assert.equal(state.presentation(noSupplement).canAct, false);
+const notEligibleWindow = make({}, { firstSubmissionWindow: { kind: 'FIRST_SUBMISSION', endsAt: '2099-11-01T00:00:00Z', creditEligible: false, reason: '本次不计分' } });
+assert.match(state.presentation(notEligibleWindow).windowText, /本次不计分/);
+const reviewDelay = make({}, { firstSubmissionWindow: { kind: 'REVIEW_DELAY_SUPPLEMENT', endsAt: '2099-11-05T00:00:00Z', reason: '晚审补开' } });
+assert.match(state.presentation(reviewDelay).windowText, /晚审补正/);
+const corrected = make({}, { latestReviewCorrection: { correctionId: 'corr-1', submissionId: 'submission-1', actorUserId: 'reviewer-1', decidedAt: '2026-12-01T00:00:00Z', decision: 'REOPEN', reason: '复核重新办理' } });
+assert.match(state.presentation(corrected).reviewCorrectionText, /重新办理/);
+assert.equal(state.presentation(corrected).reviewCorrectionReason, '复核重新办理');
+assert.deepEqual(clone(state.submissionBody(credited, '心得文字')), { text: '心得文字', confirmed: true, acknowledgedConfigurationVersion: 'cfg-1' });
+assert.equal(api.requireDetail(credited).task.configurationVersion, 'cfg-1');
+for (const bad of [
+  make({}, { creditResult: { state: 'FUTURE', statusText: 'x' } }),
+  make({}, { creditResult: { state: 'COUNTED', statusText: ' ' } }),
+  make({}, { creditResult: { state: 'COUNTED', statusText: '计 1 分', points: '1.0' } }),
+  make({}, { effectiveFirstDeadline: 'not-a-date' }),
+  make({}, { firstSubmissionWindow: { kind: 'FIRST_SUBMISSION', endsAt: '2099-11-01T00:00:00Z', reason: 'x' } }),
+  make({}, { latestReviewCorrection: { correctionId: 'c', submissionId: 's', actorUserId: 'a', decidedAt: '2026-12-01T00:00:00Z', decision: 'FUTURE', reason: 'x' } }),
+  make({ credit: { planId: 'plan-1', revisionId: 'rev-1', period: { from: '2026-12-31', through: '2026-01-01' } } }),
+  make({ allowSupplement: 'yes' }),
+]) assert.throws(() => api.requireDetail(bad));
+assert.match(api.learningTaskError(new HttpError(409, '', { problemType: '/problems/learning-task-requirements-changed' })), /要求已更新/);
+
 // Protected API mapping, pagination and strong Assignment preconditions.
 const listing = api.listMyLearningTasks('cursor-1', 'REJECTED');
 const lr = take('get', '/learning-tasks'); assert.deepEqual(clone(lr.data), { cursor: 'cursor-1', progress: 'REJECTED', pageSize: 20 }); assert.equal(lr.options.auth, 'required'); assert.equal(lr.options.sensitive, true);
@@ -132,6 +167,18 @@ const attempt = operations.runLearningOperation(taskId, '"a1"', { text: '原内�
 await assert.rejects(operations.runLearningOperation(taskId, '"a1"', { text: '不能替换' }, pure.assignment.subject), /处理中/);
 first.reject(new NetworkError()); await assert.rejects(attempt); assert.ok(operations.pendingOperation(taskId));
 const retry = operations.runLearningOperation(taskId, '"new"', { text: '不能替换' }, pure.assignment.subject); const repeated = take('post', '/submissions'); assert.equal(repeated.options.headers['Idempotency-Key'], first.options.headers['Idempotency-Key']); assert.deepEqual(clone(repeated.data), clone(first.data)); assert.equal(repeated.options.headers['If-Match'], '"a1"'); repeated.resolve(submission); await retry; assert.equal(operations.pendingOperation(taskId), undefined);
+
+// requirements-changed is a definitive rejection: no submission exists, the intent is cleared,
+// and the retry is a NEW operation against the refreshed configuration instead of a key replay.
+const changedAttempt = operations.runLearningOperation(taskId, '"a1"', { text: '原内容', confirmed: true }, pure.assignment.subject);
+const changedRequest = take('post', '/submissions');
+changedRequest.reject(new HttpError(409, '', { problemType: '/problems/learning-task-requirements-changed' }));
+await assert.rejects(changedAttempt); assert.equal(operations.pendingOperation(taskId), undefined);
+const reintented = operations.runLearningOperation(taskId, '"a9"', { text: '原内容', confirmed: true }, pure.assignment.subject);
+const newRequest = take('post', '/submissions');
+assert.notEqual(newRequest.options.headers['Idempotency-Key'], changedRequest.options.headers['Idempotency-Key']);
+assert.equal(newRequest.options.headers['If-Match'], '"a9"');
+newRequest.resolve(submission); await reintented; assert.equal(operations.pendingOperation(taskId), undefined);
 
 // Page simulation: loading, history, Article return, pure confirmation and authoritative refresh.
 load('subpkg_user/pages/learning-task-detail/detail.ts'); const page = instance(captured.pop()); page._visible = true; page.onLoad({ assignmentId: taskId });
@@ -238,6 +285,22 @@ const historySecond = page.loadHistory(true); const secondRequest = take('get', 
 // Supplement uses the same submissions operation, creating a new immutable attempt.
 page.setData({ text: '补充心得内容', confirmed: true, files: [] }); const supplement = page.submit(); modal.success({ confirm: true }); await flush(); const supplementRequest = take('post', '/submissions'); assert.deepEqual(clone(supplementRequest.data), { text: '补充心得内容', confirmed: true }); supplementRequest.resolve({ ...submission, submissionId: 'submission-22', attempt: 22 }); await flush();
 take('get', encoded).resolve({ data: make(combined.task, { progress: 'PENDING_REVIEW', displayStatus: 'PENDING_REVIEW', supplementDeadline: latestDetail.assignment.supplementDeadline }), headers: { etag: '"a5"' } }); await flush(); take('get', '/submissions').resolve({ items: [{ ...submission, reviewStatus: 'REJECTED', reviewReason: '请补充', attempt: 21 }, { ...submission, submissionId: 'submission-22', attempt: 22 }], page: 1, pageSize: 20, totalItems: 2 }); await supplement; await flush(); assert.equal(page.data.history.length, 2); assert.equal(page.data.history[0].reviewStatus, 'REJECTED'); assert.equal(page.data.view.statusLabel, '待审核'); assert.equal(page.data.detail.assignment.supplementDeadline, latestDetail.assignment.supplementDeadline);
+
+// Requirements race: the page keeps the draft, re-reads current requirements in place and
+// lets the student re-validate and retry as a new intent; it never replays the rejected key.
+await hydrate(combined);
+page.setData({ text: '保留的学习心得', confirmed: true, files: [] });
+const raced = page.submit(); modal.success({ confirm: true }); await flush();
+const racedRequest = take('post', '/submissions');
+racedRequest.reject(new HttpError(409, '', { problemType: '/problems/learning-task-requirements-changed' }));
+await flush();
+take('get', encoded).resolve({ data: make({ ...combined.task, configurationVersion: 'cfg-2', requirements: { ...combined.task.requirements, minimumTextLength: 5 } }), headers: { etag: '"a6"' } }); await flush();
+take('get', '/submissions').resolve({ items: [], page: 1, pageSize: 20, totalItems: 0 }); await raced; await flush();
+assert.match(page.data.feedback, /保留/);
+assert.equal(page.data.text, '保留的学习心得');
+assert.equal(page.data.unresolved, false);
+assert.equal(page.data.detail.task.configurationVersion, 'cfg-2');
+assert.equal(operations.pendingOperation(taskId), undefined);
 
 // Deadline timer closes the form and refreshes server truth; hiding cleans resources.
 await hydrate(); now = Date.parse(pure.task.firstDeadline); const timer = timers.get(page._deadlineTimer); assert.ok(timer); timers.delete(page._deadlineTimer); timer.fn(); assert.ok(page.data.detail, 'reconciliation retains the reader'); assert.equal(page.data.versionReady, false, 'old ETag cannot submit'); take('get', encoded).resolve({ data: make({}, { displayStatus: 'OVERDUE' }), headers: { etag: '"a4"' } }); await flush(); take('get', '/submissions').resolve({ items: [], page: 1, pageSize: 20, totalItems: 0 }); await flush(); assert.equal(page.data.view.statusLabel, '已逾期'); assert.equal(page.data.view.canAct, false); now = Date.now(); await hydrate(); page.onHide(); assert.equal(timers.size, 0);

@@ -74,7 +74,7 @@
 .balance-sheet__stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20rpx;
+  gap: 20rpx 24rpx;
   margin-top: 28rpx;
   padding-top: 22rpx;
   border-top: 1rpx solid #eddfdf;
@@ -83,11 +83,6 @@
 .balance-sheet__stat {
   display: flex;
   flex-direction: column;
-}
-
-.balance-sheet__stat + .balance-sheet__stat {
-  padding-left: 24rpx;
-  border-left: 1rpx solid #eddfdf;
 }
 
 .balance-sheet__stat-label {
@@ -407,6 +402,110 @@
 
 .record-row__occurrence {
   color: var(--color-text-tertiary);
+}
+
+.points-query {
+  margin-top: 20rpx;
+  padding: 22rpx 26rpx;
+  border: 1rpx solid var(--color-border-light);
+  border-radius: 16rpx;
+  background: var(--color-bg-card);
+}
+
+.points-query__picker {
+  display: block;
+}
+
+.points-query__field {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+
+.points-query__label {
+  flex-shrink: 0;
+  font-size: var(--font-sm);
+  color: var(--color-text-tertiary);
+}
+
+.points-query__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-md);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.points-query__period {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-top: 18rpx;
+}
+
+.points-query__date {
+  padding: 10rpx 20rpx;
+  border: 1rpx solid var(--color-border);
+  border-radius: 10rpx;
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-page);
+}
+
+.points-query__separator {
+  font-size: var(--font-sm);
+  color: var(--color-text-tertiary);
+}
+
+.points-query__error {
+  display: block;
+  margin-top: 12rpx;
+  font-size: var(--font-xs);
+  color: var(--color-danger, #c43b4a);
+}
+
+.points-query__hint {
+  display: block;
+  margin-top: 12rpx;
+  font-size: var(--font-xs);
+  color: var(--color-text-tertiary);
+}
+
+.ledger-tabs {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 24rpx;
+}
+
+.ledger-tab {
+  flex: 1;
+  min-height: 76rpx;
+  padding: 10rpx 22rpx;
+  border: 1rpx solid var(--color-border);
+  border-radius: 12rpx;
+  font-size: var(--font-md);
+  font-weight: var(--weight-medium);
+  line-height: 1.3;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-card);
+}
+
+.ledger-tab--active {
+  color: var(--color-brand-red-deep);
+  border-color: rgba(196, 59, 74, 0.36);
+  font-weight: var(--weight-semibold);
+  background: var(--color-brand-red-light);
+}
+
+.ledger-tab--hover {
+  opacity: 0.85;
+}
+
+.entry-source-button {
+  margin-top: 18rpx;
 }
 
 @media (max-width: 340px) {

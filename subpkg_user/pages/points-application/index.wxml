@@ -76,7 +76,7 @@
           </view>
           <view class="detail-meta__row">
             <text class="detail-meta__label">申报时长</text>
-            <text class="detail-meta__value">{{detail.submission.claimedMinutes}} 分钟</text>
+            <text class="detail-meta__value">{{detail.submission.claimedMinutes ? detail.submission.claimedMinutes + ' 分钟' : '仅确认出席'}}</text>
           </view>
           <view class="detail-meta__row">
             <text class="detail-meta__label">提交时间</text>
@@ -106,7 +106,7 @@
         <view wx:if="{{detail.status === 'APPROVED'}}" class="awarded-panel">
           <view class="awarded-panel__item">
             <text class="awarded-panel__label">申报时长</text>
-            <view class="awarded-panel__value">{{detail.submission.claimedMinutes}} <text>分钟</text></view>
+            <view class="awarded-panel__value">{{detail.submission.claimedMinutes ? detail.submission.claimedMinutes + ' 分钟' : '仅确认出席'}}</view>
           </view>
           <view class="awarded-panel__divider" />
           <view class="awarded-panel__item">

@@ -63,14 +63,22 @@ export function presentation(d: MyDetail, now = Date.now()) {
     a = d.assignment,
     r = t.requirements;
   // Server displayStatus is the authoritative projection. Local time may only close an action window.
-  const deadline = a.progress === 'REJECTED' ? a.supplementDeadline : t.firstDeadline;
+  // The assignment's effective personal deadline governs first submission; task firstDeadline is the fallback.
+  const deadline =
+    a.progress === 'REJECTED'
+      ? a.supplementDeadline
+      : (a.effectiveFirstDeadline ?? t.firstDeadline);
   const canAct =
     t.status === 'PUBLISHED' &&
     a.allocationStatus === 'ACTIVE' &&
     ((a.progress === 'NOT_STARTED' && a.displayStatus === 'NOT_STARTED') ||
-      (a.progress === 'REJECTED' && a.displayStatus === 'RESUBMISSION_REQUIRED')) &&
+      (a.progress === 'REJECTED' &&
+        a.displayStatus === 'RESUBMISSION_REQUIRED' &&
+        t.allowSupplement !== false)) &&
     !!deadline &&
     now < Date.parse(deadline);
+  const credit = a.creditResult;
+  const window = a.firstSubmissionWindow;
   const pureConfirmation =
     r.confirmationRequired &&
     r.minimumTextLength === 0 &&
@@ -93,6 +101,21 @@ export function presentation(d: MyDetail, now = Date.now()) {
     fileKindsLabel: r.allowedFileKinds.map((kind) => fileKindLabels[kind]).join(' / '),
     windowClosed: !!deadline && now >= Date.parse(deadline),
     requirementsLabel: `${r.confirmationRequired ? '主动确认学习；' : ''}心得至少 ${r.minimumTextLength.toString()} 字；附件 ${r.minimumFiles.toString()}–${r.maximumFiles.toString()} 个`,
+    // Scoring facts are server-owned projections; the client never computes or promises points.
+    creditText: credit?.statusText ?? '',
+    creditPoints: credit?.points ?? '',
+    creditTone:
+      credit?.state === 'COUNTED' ? 'success' : credit?.state === 'PENDING' ? 'warning' : 'muted',
+    creditConfigured: !!t.credit,
+    windowText: window
+      ? window.kind === 'FIRST_SUBMISSION'
+        ? `个人首交补开至 ${formatTime(window.endsAt, TimeStyle.SHORT_YMDHM)} · ${window.creditEligible ? '获批后可计分' : '本次不计分'}`
+        : `晚审补正窗口至 ${formatTime(window.endsAt, TimeStyle.SHORT_YMDHM)}`
+      : '',
+    reviewCorrectionText: a.latestReviewCorrection
+      ? `复核决定：${{ APPROVE: '通过', REJECT: '驳回', REOPEN: '重新办理' }[a.latestReviewCorrection.decision]} · ${formatTime(a.latestReviewCorrection.decidedAt, TimeStyle.SHORT_YMDHM)}`
+      : '',
+    reviewCorrectionReason: a.latestReviewCorrection?.reason ?? '',
   };
 }
 export function textLength(text: string) {
@@ -124,6 +147,10 @@ export function submissionBody(
     ...(text.trim() ? { text: text.trim() } : {}),
     ...(fileIds.length ? { fileIds } : {}),
     ...(d.task.requirements.confirmationRequired ? { confirmed: true as const } : {}),
+    // Acknowledge the configuration the student actually saw; the server adjudicates requirement races.
+    ...(d.task.configurationVersion !== undefined
+      ? { acknowledgedConfigurationVersion: d.task.configurationVersion }
+      : {}),
   };
 }
 export interface SelectedFile {

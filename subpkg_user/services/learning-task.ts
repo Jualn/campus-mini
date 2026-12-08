@@ -21,6 +21,29 @@ export interface Requirements {
   maximumFiles: number;
   allowedFileKinds: FileKind[];
 }
+// Credit projections come from contracts/api/schemas/points-program.yaml; the server owns scoring.
+export interface LearningCreditSelection {
+  planId: string;
+  revisionId: string;
+  period: { from: string; through: string };
+}
+export interface LearningCreditProjection {
+  state: 'NOT_CONFIGURED' | 'PENDING' | 'COUNTED' | 'NOT_COUNTED' | 'REVOKED';
+  statusText: string;
+  entryId?: string;
+  points?: string;
+}
+export type LearningTaskSubmissionWindowChange =
+  | { kind: 'FIRST_SUBMISSION'; endsAt: string; creditEligible: boolean; reason: string }
+  | { kind: 'REVIEW_DELAY_SUPPLEMENT'; endsAt: string; reason: string };
+export interface LearningTaskReviewCorrectionEvidence {
+  correctionId: string;
+  submissionId: string;
+  actorUserId: string;
+  decidedAt: string;
+  decision: 'APPROVE' | 'REJECT' | 'REOPEN';
+  reason: string;
+}
 export interface LearningTask {
   taskId: string;
   title: string;
@@ -39,6 +62,11 @@ export interface LearningTask {
   cancelledAt?: string;
   cancelledBy?: string;
   cancellationReason?: string;
+  configurationVersion?: string;
+  allowSupplement?: boolean;
+  credit?: LearningCreditSelection;
+  replacesTaskId?: string;
+  carriedAssignmentIds?: string[];
 }
 export interface Assignment {
   assignmentId: string;
@@ -60,6 +88,11 @@ export interface Assignment {
   revokedAt?: string;
   revokedBy?: string;
   revocationReason?: string;
+  carriedForwardFromAssignmentId?: string;
+  latestReviewCorrection?: LearningTaskReviewCorrectionEvidence;
+  firstSubmissionWindow?: LearningTaskSubmissionWindowChange;
+  effectiveFirstDeadline?: string;
+  creditResult?: LearningCreditProjection;
 }
 export interface MyDetail {
   task: LearningTask;
@@ -69,6 +102,7 @@ export interface SubmissionCreate {
   text?: string;
   fileIds?: string[];
   confirmed?: true;
+  acknowledgedConfigurationVersion?: string;
 }
 export interface Submission {
   subject: LearningTaskSubject;
@@ -233,7 +267,84 @@ export function requireDetail(value: unknown, assignmentId?: string): MyDetail {
     if (!['AVAILABLE', 'UNAVAILABLE'].includes(t.article.availability))
       throw new Error('关联文章状态无效');
   }
+  requireCreditFacts(t, a);
   return value as MyDetail;
+}
+// Additive credit/window facts are optional; malformed known shapes still fail before rendering.
+function requireCreditFacts(t: Partial<LearningTask>, a: Partial<Assignment>) {
+  const bad = () => {
+    throw new Error('学习任务响应格式不正确');
+  };
+  if (t.configurationVersion !== undefined) resourceId(t.configurationVersion);
+  if (t.allowSupplement !== undefined && typeof t.allowSupplement !== 'boolean') bad();
+  if (t.replacesTaskId !== undefined) resourceId(t.replacesTaskId);
+  if (t.carriedAssignmentIds !== undefined) {
+    if (
+      !Array.isArray(t.carriedAssignmentIds) ||
+      t.carriedAssignmentIds.length < 1 ||
+      t.carriedAssignmentIds.length > 1000
+    )
+      bad();
+    t.carriedAssignmentIds.forEach(resourceId);
+    if (new Set(t.carriedAssignmentIds).size !== t.carriedAssignmentIds.length) bad();
+  }
+  if (t.credit !== undefined) {
+    const c = t.credit as Partial<LearningCreditSelection>;
+    resourceId(c.planId);
+    resourceId(c.revisionId);
+    const period = c.period as { from?: string; through?: string } | undefined;
+    if (
+      !period ||
+      !/^\d{4}-\d\d-\d\d$/.test(period.from ?? '') ||
+      !/^\d{4}-\d\d-\d\d$/.test(period.through ?? '') ||
+      (period.from ?? '') > (period.through ?? '')
+    )
+      bad();
+  }
+  if (a.carriedForwardFromAssignmentId !== undefined) resourceId(a.carriedForwardFromAssignmentId);
+  if (
+    a.effectiveFirstDeadline !== undefined &&
+    !Number.isFinite(Date.parse(a.effectiveFirstDeadline))
+  )
+    bad();
+  if (a.creditResult !== undefined) {
+    const c = a.creditResult as Partial<LearningCreditProjection>;
+    if (
+      !['NOT_CONFIGURED', 'PENDING', 'COUNTED', 'NOT_COUNTED', 'REVOKED'].includes(c.state ?? '') ||
+      typeof c.statusText !== 'string' ||
+      !c.statusText.trim() ||
+      c.statusText.length > 200 ||
+      (c.points !== undefined && !/^(0|[1-9][0-9]*)\.[0-9]{2}$/.test(c.points))
+    )
+      bad();
+    if (c.entryId !== undefined) resourceId(c.entryId);
+  }
+  if (a.firstSubmissionWindow !== undefined) {
+    const w = a.firstSubmissionWindow as Partial<LearningTaskSubmissionWindowChange>;
+    if (
+      !['FIRST_SUBMISSION', 'REVIEW_DELAY_SUPPLEMENT'].includes(w.kind ?? '') ||
+      !Number.isFinite(Date.parse(w.endsAt ?? '')) ||
+      typeof w.reason !== 'string' ||
+      !w.reason.trim() ||
+      w.reason.length > 2000 ||
+      (w.kind === 'FIRST_SUBMISSION' && typeof w.creditEligible !== 'boolean')
+    )
+      bad();
+  }
+  if (a.latestReviewCorrection !== undefined) {
+    const c = a.latestReviewCorrection as Partial<LearningTaskReviewCorrectionEvidence>;
+    resourceId(c.correctionId);
+    resourceId(c.submissionId);
+    resourceId(c.actorUserId);
+    if (
+      !Number.isFinite(Date.parse(c.decidedAt ?? '')) ||
+      !['APPROVE', 'REJECT', 'REOPEN'].includes(c.decision ?? '') ||
+      typeof c.reason !== 'string' ||
+      !c.reason.trim() ||
+      c.reason.length > 2000
+    )
+      bad();
+  }
 }
 export function requireSubmission(value: unknown, assignmentId?: string): Submission {
   const s = value as Partial<Submission> | null;
@@ -321,6 +432,8 @@ export async function submitLearningTask(
   key: string,
 ) {
   body.fileIds?.forEach(resourceId);
+  if (body.acknowledgedConfigurationVersion !== undefined)
+    resourceId(body.acknowledgedConfigurationVersion);
   const submission = requireSubmission(
     await http.post<Submission>(`${path(taskId)}/submissions`, body, write(etag, key)),
   );
@@ -419,11 +532,16 @@ export async function getMyLearningTaskFileAccess(
     throw new Error('文件访问地址无效或已过期，请重新打开');
   return access;
 }
+export const LEARNING_REQUIREMENTS_CHANGED = '/problems/learning-task-requirements-changed';
+export function isRequirementsChangedError(error: unknown): boolean {
+  return isHttpError(error) && error.problemType === LEARNING_REQUIREMENTS_CHANGED;
+}
 export function learningTaskError(error: unknown): string {
   if (isHttpError(error)) {
     if (error.statusCode === 404) return '任务不存在或未分配给你';
     if (error.statusCode === 403) return '暂无权限查看或操作该任务';
     if (error.statusCode === 412 || error.statusCode === 428) return '任务进度已变化，请刷新后操作';
+    if (isRequirementsChangedError(error)) return '任务要求已更新，请核对当前要求后重新提交';
     if (error.problemType === '/problems/learning-task-dependency-unavailable')
       return '学习任务依赖尚未就绪，请稍后重试';
     return error.userMessage;

@@ -31,7 +31,7 @@
       <view class="hero-deadline">
         <view class="hero-deadline__icon"><ui-icon name="calendar-event" size="md" /></view>
         <view class="hero-deadline__copy">
-          <text class="hero-deadline__label">{{detail.assignment.progress === 'REJECTED' && detail.assignment.supplementDeadline ? '补交截止' : '首次截止'}}</text>
+          <text class="hero-deadline__label">{{detail.assignment.progress === 'REJECTED' && detail.assignment.supplementDeadline ? '补交截止' : detail.assignment.effectiveFirstDeadline ? '个人首交截止' : '首次截止'}}</text>
           <text class="hero-deadline__value">{{view.deadlineText}}</text>
         </view>
       </view>
@@ -39,6 +39,22 @@
       <text class="task-hero__description" selectable>{{detail.task.description}}</text>
       <view wx:if="{{detail.task.cancellationReason}}" class="hero-reason">取消原因：{{detail.task.cancellationReason}}</view>
       <view wx:if="{{detail.assignment.revocationReason}}" class="hero-reason">撤销原因：{{detail.assignment.revocationReason}}</view>
+      <view wx:if="{{view.reviewCorrectionReason}}" class="hero-reason">复核理由：{{view.reviewCorrectionReason}}</view>
+    </view>
+
+    <view wx:if="{{view.creditText}}" class="surface-card credit-card">
+      <view class="section-header">
+        <view class="section-header__copy">
+          <text class="section-kicker">任务计分</text>
+          <text class="section-title">积分结果</text>
+        </view>
+        <text class="g-status g-status--{{view.creditTone}}">{{view.creditText}}</text>
+      </view>
+      <view wx:if="{{view.creditPoints}}" class="fact-row">
+        <text class="fact-row__label">计分</text>
+        <text class="fact-row__value">{{view.creditPoints}} 分</text>
+      </view>
+      <text class="meta-text">计分由服务端按方案与认定结果计算；显示待更新时请勿重复提交。</text>
     </view>
 
     <load-state
@@ -122,6 +138,18 @@
       </view>
 
       <view wx:if="{{view.windowClosed}}" class="inline-warning">当前提交窗口已截止；待审核记录保留，最终状态请刷新读取。</view>
+      <view wx:if="{{view.windowText}}" class="fact-row">
+        <text class="fact-row__label">补开窗口</text>
+        <text class="fact-row__value">{{view.windowText}}</text>
+      </view>
+      <view wx:if="{{view.reviewCorrectionText}}" class="fact-row">
+        <text class="fact-row__label">办结复核</text>
+        <text class="fact-row__value">{{view.reviewCorrectionText}}</text>
+      </view>
+      <view wx:if="{{detail.task.allowSupplement === false}}" class="fact-row">
+        <text class="fact-row__label">补正设置</text>
+        <text class="fact-row__value">本任务不允许驳回后补交</text>
+      </view>
       <view wx:if="{{detail.assignment.supplementDeadline}}" class="fact-row">
         <text class="fact-row__label">固定补交截止</text>
         <text class="fact-row__value">{{view.supplementDeadlineText}}</text>
@@ -237,7 +265,7 @@
         disabled="{{submitting || uploading || selecting || !versionReady}}"
         hover-class="primary-button--hover"
       >{{view.pureConfirmation && !text && !files.length ? '确认完成学习' : detail.assignment.progress === 'REJECTED' ? '确认补交成果' : '提交学习成果'}}</button>
-      <text class="submit-hint">最终学习进度以服务端审核与处理结果为准</text>
+      <text class="submit-hint">最终学习进度以服务端审核与处理结果为准{{view.creditConfigured ? '；审核通过后按所选方案计分' : ''}}</text>
     </view>
 
     <view wx:elif="{{!unresolved}}" class="surface-card unavailable-card">

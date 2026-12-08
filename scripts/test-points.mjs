@@ -9,13 +9,23 @@ const root = path.resolve(import.meta.dirname, '..');
 // The pinned Contracts lock is the input authority; the integer-points r6 handoff is historical.
 const pointsPaths = JSON.parse(readContractInput('api/paths/points.yaml'));
 const servicePathsRaw = readContractInput('api/paths/service-hours.yaml');
+const programPathsRaw = readContractInput('api/paths/points-program.yaml');
+const programSchemaRaw = readContractInput('api/schemas/points-program.yaml');
 const myPointsOperations = Object.entries(pointsPaths)
   .filter(([p]) => p.startsWith('/v1/users/me/points'))
   .flatMap(([, ops]) => Object.values(ops).map(o => o.operationId).filter(Boolean)).sort();
 assert.deepEqual(myPointsOperations, ['createPointFileUploadCredentials', 'getMyPointFile', 'getMyPointFileAccess', 'getMyPointsEligibility', 'listMyPointAcceptingOrganizations', 'registerPointFile'].sort());
 const serviceOperations = [...servicePathsRaw.matchAll(/operationId:\s*"?([A-Za-z]+)"?/g)].map(m => m[1]);
-for (const operation of ['listMyServiceAssignments', 'getMyServiceAssignment', 'checkInMyService', 'checkOutMyService', 'listMyServiceRecords', 'getMyServiceRecordHistory', 'getMyServicePointsSummary', 'listMyServiceProposals', 'createServiceProposal', 'getMyServiceProposal', 'closeMyServiceProposal', 'getMyActivityRegistrationEligibility'])
+for (const operation of ['listMyServiceAssignments', 'getMyServiceAssignment', 'checkInMyService', 'checkOutMyService', 'listMyServiceRecords', 'getMyServiceRecordHistory', 'listMyServiceProposals', 'createServiceProposal', 'getMyServiceProposal', 'closeMyServiceProposal', 'getMyActivityRegistrationEligibility'])
   assert.ok(serviceOperations.includes(operation), 'Missing contract operation ' + operation);
+// The personal service-summary surface is retired; unified plan-scoped queries replace it.
+assert.ok(!serviceOperations.includes('getMyServicePointsSummary'), 'Retired service summary still canonical');
+assert.ok(!readContractInput('api/schemas/service-hours.yaml').includes('ServiceMySummary'), 'Retired ServiceMySummary still canonical');
+const programOperations = [...programPathsRaw.matchAll(/"?operationId"?:\s*"?([A-Za-z]+)"?/g)].map(m => m[1]);
+for (const operation of ['listMyPointsIntakeOptions', 'listMyPointsPlans', 'getMyPointsSummary', 'listMyPointsEntries', 'getMyPointsEntry', 'listClaimableCompetitionEditions', 'listMyCompetitionClaims', 'createCompetitionClaim', 'getMyCompetitionClaim', 'closeMyCompetitionClaim'])
+  assert.ok(programOperations.includes(operation), 'Missing points-program operation ' + operation);
+for (const project of ['VOLUNTEERING', 'DUTY_SERVICE', 'LEARNING_TASK', 'SOCIAL_PRACTICE', 'COMPETITION'])
+  assert.ok(programSchemaRaw.includes(project), 'Missing points project ' + project);
 for (const retired of ['createPointApplication', 'listMyPointApplications', 'getMyPointApplication', 'closeMyPointApplication', 'getMyPointSummary', 'listMyPointLedger'])
   assert.ok(!JSON.stringify(pointsPaths).includes(retired), 'Retired operation still canonical: ' + retired);
 
@@ -60,8 +70,15 @@ const item = { itemId: 'item-1', organizationId: 'org-a', category: 'VOLUNTEERIN
 const session = { sessionId: 'session-1', itemId: 'item-1', title: '第一场', occurrence: { kind: 'DATE', date: '2026-11-20' }, attendanceRule: { mode: 'CHECK_IN_OUT', startsAt: '2026-11-20T01:00:00Z', endsAt: '2026-11-20T03:00:00Z' }, status: 'ACTIVE' };
 const participation = { personId: 'person-1', displayName: '申请人', sessionId: 'session-1', source: 'PERSON_SELECTION', state: 'ASSIGNED', version: 'p1' };
 const assignment = { item, session, participation };
-const record = { recordId: 'record-1', itemId: 'item-1', itemTitle: '社区志愿服务', sessionId: 'session-1', personId: 'person-1', personDisplayName: '申请人', organizationId: 'org-a', category: 'VOLUNTEERING', occurrence: { kind: 'DATE', date: '2026-11-20' }, source: 'PARTICIPATION', state: 'EFFECTIVE', minutes: 60, version: 'v2', ruleVersion: 'service-hours-r1', recognizedAt: at };
-const summary = { ruleVersion: 'service-hours-r1', evaluatedAt: at, excludedPartialPeriodCount: 0, metrics: { volunteeringMinutes: 60, volunteeringCount: 3, volunteeringPoints: '0.50', dutyMinutes: 20, dutyCount: 1, dutyPoints: '0.11', totalPoints: '0.61' } };
+const record = { recordId: 'record-1', itemId: 'item-1', itemTitle: '社区志愿服务', sessionId: 'session-1', personId: 'person-1', personDisplayName: '申请人', organizationId: 'org-a', category: 'VOLUNTEERING', occurrence: { kind: 'DATE', date: '2026-11-20' }, source: 'PARTICIPATION', state: 'EFFECTIVE', minutes: 60, version: 'v2', recognizedAt: at };
+const plan = { planId: 'plan-1', organizationId: 'org-a', name: '综合素质计分', status: 'ACTIVE', version: 'v1', latestRevisionId: 'rev-1' };
+const planRef = { planId: 'plan-1', revisionId: 'rev-1' };
+const pointsSummary = { plan, period: { from: '2026-01-01', through: '2026-12-08' }, personId: 'person-1', evaluatedAt: at, totalPoints: '2.25', projects: [{ project: 'VOLUNTEERING', points: '0.50', count: 3, minutes: 60 }, { project: 'LEARNING_TASK', points: '1.00', count: 1 }, { project: 'COMPETITION', points: '0.75', count: 1 }] };
+const entry = { entryId: 'entry-1', personId: 'person-1', organizationId: 'org-a', plan: planRef, project: 'VOLUNTEERING', scopePeriod: { from: '2026-11-01', through: '2026-11-30' }, source: { kind: 'SERVICE_PARTICIPATION', recordId: 'record-1', sessionId: 'session-1' }, state: 'COUNTED', reasonCode: 'COUNTED', title: '社区志愿服务', statusText: '已确认 60 分钟 · 计 0.50 分', points: '0.50', minutes: 60, postedAt: at, updatedAt: at, version: 'e1' };
+const claimSubmission = { organizationId: 'org-a', plan: planRef, eventName: '程序设计竞赛', organizer: '校团委', edition: '2026 第十届', claimedAward: 'SCHOOL', description: '获奖说明', fileIds: ['file-1'] };
+const claim = { claimId: 'claim-1', version: 'c1', personId: 'person-1', submittedUserId: 'user-1', submittedBindingId: 'binding-1', membershipId: 'cycle-a', submittedAt: at, submission: claimSubmission, status: 'PENDING' };
+const edition = { editionId: 'edition-1', organizationId: 'org-a', name: '程序设计竞赛', organizer: '校团委', edition: '2026 第十届' };
+const intakeOption = { project: 'COMPETITION', organizationId: 'org-a', plan: planRef, title: '竞赛申报', intake: 'COMPETITION_CLAIM', evidenceRequirements: '获奖证书', acceptedEventTypes: ['学科竞赛'] };
 const declaration = { fileName: '证明.pdf', kind: 'PDF', contentType: 'application/pdf', sizeBytes: 100 };
 const file = { ...declaration, fileId: 'file-1', ownerUserId: 'user-1', createdAt: at, unboundExpiresAt: '2099-10-19T01:00:00Z' };
 const expiry = Math.floor(Date.now() / 1000) + 600;
@@ -102,6 +119,14 @@ assert.equal(state.serviceProposalView(proposal, { ...organizations, items: [] }
 assert.equal(state.serviceProposalView(proposal).acceptanceUnknown, true);
 assert.equal(state.serviceProposalView(approved, organizations).canClose, false);
 assert.equal(state.serviceCategoryLabel('DUTY_SERVICE'), '办公室值班');
+assert.equal(state.serviceCategoryLabel('SOCIAL_PRACTICE'), '社会实践');
+assert.equal(state.pointsProjectLabel('LEARNING_TASK'), '学习任务');
+assert.equal(state.competitionAwardLabel('NATIONAL_OR_ABOVE'), '国家级及以上获奖');
+assert.equal(state.pointsEntryTone({ state: 'COUNTED', reasonCode: 'COUNTED' }), 'success');
+assert.equal(state.pointsEntryTone({ state: 'NOT_COUNTED', reasonCode: 'REJECTED' }), 'danger');
+assert.equal(state.competitionClaimView(claim, organizations).canClose, true);
+assert.equal(state.competitionClaimView(claim, { ...organizations, items: [] }).cannotContinueReview, true);
+assert.equal(state.competitionClaimView(claim).acceptanceUnknown, true);
 assert.equal(state.serviceOccurrenceText({ kind: 'PERIOD', period: { from: '2026-11-01', through: '2026-11-30' }, sourceOrdinal: '第3次值班' }), '2026-11-01 ~ 2026-11-30（第3次值班）');
 
 // Proposal bodies are validated before any request; injected or malformed fields never reach the wire.
@@ -114,19 +139,40 @@ for (const bad of [
   { ...submission, fileIds: ['x', 'x'] }, { ...submission, userId: 'other' },
   { ...submission, membershipId: 'injected-cycle' },
 ]) assert.throws(() => api.createServiceProposal(bad, 'key'));
-assert.equal((await read(() => api.getMyServicePointsSummary(), 'GET', '/v1/users/me/points/service-summary', summary)).metrics.totalPoints, '0.61');
+// Unified points program: plan-scoped summary/entries replace the retired service summary.
+assert.equal((await read(() => api.listMyPointsPlans(), 'GET', '/v1/users/me/points/plans', cursorPage([plan]))).items[0].planId, 'plan-1');
+await badRead(() => api.listMyPointsPlans(), 'GET', '/v1/users/me/points/plans', cursorPage([{ ...plan, status: 'DRAFT' }]));
+assert.equal((await read(() => api.getMyPointsSummary('plan-1', { from: '2026-01-01', through: '2026-12-08' }), 'GET', '/v1/users/me/points/plans/plan-1/summary', pointsSummary)).totalPoints, '2.25');
 for (const bad of [
-  { ...summary, ruleVersion: 'service-hours-r2' },
-  { ...summary, metrics: { ...summary.metrics, totalPoints: '0.6' } },
-  { ...summary, metrics: { ...summary.metrics, volunteeringPoints: 0.5 } },
-  { ...summary, metrics: { ...summary.metrics, volunteeringMinutes: -1 } },
-  { ...summary, metrics: { ...summary.metrics, dutyCount: 1.5 } },
-  { ...summary, excludedPartialPeriodCount: '0' },
-]) await badRead(() => api.getMyServicePointsSummary(), 'GET', '/v1/users/me/points/service-summary', bad);
-let p = api.getMyServicePointsSummary({ from: '2026-11-01', through: '2026-11-30' }); await flush();
-let r = takePoints('GET', '/service-summary'); assert.deepEqual(clone(r.data), { from: '2026-11-01', through: '2026-11-30' }); respond(r, summary); await p;
-assert.throws(() => api.getMyServicePointsSummary({ from: '2026-12-01', through: '2026-11-01' }));
-assert.throws(() => api.getMyServicePointsSummary({ page: 1 }));
+  { ...pointsSummary, totalPoints: '2.2' },
+  { ...pointsSummary, personId: 'other' },
+  { ...pointsSummary, plan: { ...plan, planId: 'other-plan' } },
+  { ...pointsSummary, projects: [{ project: 'VOLUNTEERING', points: '0.5', count: 3 }] },
+  { ...pointsSummary, projects: [{ project: 'FUTURE', points: '0.50', count: 3 }] },
+  { ...pointsSummary, period: { from: '2026-12-08', through: '2026-01-01' } },
+]) await badRead(() => api.getMyPointsSummary('plan-1', { from: '2026-01-01', through: '2026-12-08' }), 'GET', '/v1/users/me/points/plans/plan-1/summary', bad);
+assert.throws(() => api.getMyPointsSummary('plan-1', { from: '2026-12-01', through: '2026-11-01' }));
+assert.throws(() => api.getMyPointsSummary('plan-1', { from: '2026-01-01' }));
+assert.throws(() => api.getMyPointsSummary('plan-1', { from: '2026-01-01', through: '2026-12-08', page: 1 }));
+let p = api.listMyPointsEntries('plan-1', { from: '2026-11-01', through: '2026-11-30', limit: 1, project: 'VOLUNTEERING', cursor: 'opaque' }); await flush();
+let r = takePoints('GET', '/plans/plan-1/entries'); assert.deepEqual(clone(r.data), { limit: 1, cursor: 'opaque', from: '2026-11-01', through: '2026-11-30', project: 'VOLUNTEERING' });
+respond(r, cursorPage([entry], 'next')); assert.equal((await p).nextCursor, 'next');
+await badRead(() => api.listMyPointsEntries('plan-1', { from: '2026-11-01', through: '2026-11-30' }), 'GET', '/v1/users/me/points/plans/plan-1/entries', cursorPage([{ ...entry, personId: 'other' }]));
+await badRead(() => api.listMyPointsEntries('plan-1', { from: '2026-11-01', through: '2026-11-30' }), 'GET', '/v1/users/me/points/plans/plan-1/entries', cursorPage([{ ...entry, plan: { planId: 'other', revisionId: 'rev-1' } }]));
+await badRead(() => api.listMyPointsEntries('plan-1', { from: '2026-11-01', through: '2026-11-30' }), 'GET', '/v1/users/me/points/plans/plan-1/entries', cursorPage([{ ...entry, reasonCode: 'FUTURE' }]));
+await badRead(() => api.listMyPointsEntries('plan-1', { from: '2026-11-01', through: '2026-11-30' }), 'GET', '/v1/users/me/points/plans/plan-1/entries', cursorPage([{ ...entry, source: { kind: 'SERVICE_PARTICIPATION', recordId: 'record-1' } }]));
+for (const invalid of [{ from: '2026-11-01', through: '2026-11-30', project: 'OTHER' }, { from: '2026-11-01', through: '2026-11-30', limit: 0 }]) assert.throws(() => api.listMyPointsEntries('plan-1', invalid));
+const learningEntry = { ...entry, entryId: 'entry-2', project: 'LEARNING_TASK', source: { kind: 'LEARNING_TASK', taskId: 'task-1', assignmentId: 'assignment-1', submissionId: 'submission-1' }, minutes: undefined, state: 'PENDING', reasonCode: 'AWAITING_CALCULATION', statusText: '计分待更新', points: undefined };
+assert.equal((await read(() => api.getMyPointsEntry('plan-1', 'entry-2'), 'GET', '/v1/users/me/points/plans/plan-1/entries/entry-2', learningEntry)).source.kind, 'LEARNING_TASK');
+const correctedEntry = { ...entry, previousPoints: '0.25', changeReason: '更正认定分钟', changes: [{ changedAt: '2026-12-02T01:00:00Z', previousPoints: '0.25', currentPoints: '0.50', reason: '更正认定分钟' }] };
+assert.equal((await read(() => api.getMyPointsEntry('plan-1', 'entry-1'), 'GET', '/v1/users/me/points/plans/plan-1/entries/entry-1', correctedEntry)).changes.length, 1);
+await badRead(() => api.getMyPointsEntry('plan-1', 'entry-1'), 'GET', '/v1/users/me/points/plans/plan-1/entries/entry-1', { ...entry, entryId: 'other' });
+// Intake options and claimable editions are organization-scoped reads.
+assert.equal((await read(() => api.listMyPointsIntakeOptions('org-a'), 'GET', '/v1/users/me/points/intake-options', cursorPage([intakeOption]))).items[0].intake, 'COMPETITION_CLAIM');
+await badRead(() => api.listMyPointsIntakeOptions('org-a'), 'GET', '/v1/users/me/points/intake-options', cursorPage([{ ...intakeOption, organizationId: 'other' }]));
+await badRead(() => api.listMyPointsIntakeOptions('org-a'), 'GET', '/v1/users/me/points/intake-options', cursorPage([{ ...intakeOption, intake: 'LEARNING_TASK' }]));
+assert.equal((await read(() => api.listClaimableCompetitionEditions('org-a'), 'GET', '/v1/users/me/points/competition-editions', cursorPage([edition]))).items[0].editionId, 'edition-1');
+await badRead(() => api.listClaimableCompetitionEditions('org-a'), 'GET', '/v1/users/me/points/competition-editions', cursorPage([{ ...edition, organizationId: 'other' }]));
 
 // Cursor pages replace the retired 1-based ledger pagination.
 p = api.listMyServiceRecords({ limit: 1, category: 'VOLUNTEERING', cursor: 'opaque' }); await flush();
@@ -135,8 +181,11 @@ respond(r, cursorPage([record], 'next')); assert.equal((await p).nextCursor, 'ne
 assert.equal((await read(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([]))).items.length, 0);
 await badRead(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([record], 5));
 await badRead(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([{ ...record, personId: 'other' }]));
-await badRead(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([{ ...record, ruleVersion: 'points-v1-r6' }]));
+await badRead(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([{ ...record, category: 'OTHER' }]));
 await badRead(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([{ ...record, minutes: 0 }]));
+// SOCIAL_PRACTICE attendance-only facts omit minutes; the category filter accepts the new project.
+const practiceRecord = { ...record, recordId: 'record-3', category: 'SOCIAL_PRACTICE', minutes: undefined };
+assert.equal((await read(() => api.listMyServiceRecords({ category: 'SOCIAL_PRACTICE' }), 'GET', '/v1/users/me/points/service-records', cursorPage([practiceRecord]))).items[0].minutes, undefined);
 await badRead(() => api.listMyServiceRecords(), 'GET', '/v1/users/me/points/service-records', cursorPage([{ ...record, occurrence: { kind: 'DATE', date: '2026-11-20', sourceOrdinal: 'x' } }]));
 for (const invalid of [{ limit: 0 }, { limit: 101 }, { cursor: '' }, { category: 'OTHER' }, { from: '2026-11-31' }, { userId: 'other' }]) assert.throws(() => api.listMyServiceRecords(invalid));
 const periodRecord = { ...record, recordId: 'record-2', occurrence: { kind: 'PERIOD', period: { from: '2026-11-01', through: '2026-11-30' }, sourceOrdinal: '第2次值班' }, source: 'IMPORT' };
@@ -203,6 +252,55 @@ for (const [status, type] of [[400, 'points-file-unavailable'], [403, 'forbidden
 }
 p = api.createServiceProposal(submission, 'stable-key'); await flush(); r = takePoints('POST', '/service-proposals'); respond(r, {}, 401); await assert.rejects(p, AuthError); assert.equal(recoveries, 0); assert.equal(requests.length, 0);
 
+// SOCIAL_PRACTICE proposals may claim confirmed attendance without minutes.
+const practiceSubmission = { organizationId: 'org-a', category: 'SOCIAL_PRACTICE', kind: 'MISSING_RECORD', target: { kind: 'OFFLINE', title: '社会实践', date: '2026-11-20' }, description: '仅确认出席', fileIds: [] };
+const practiceProposal = { ...proposal, proposalId: 'prop-2', submission: practiceSubmission };
+p = api.createServiceProposal(practiceSubmission, 'practice-key'); await flush(); r = takePoints('POST', '/service-proposals');
+assert.deepEqual(clone(r.data), practiceSubmission); respond(r, practiceProposal, 201);
+assert.equal((await p).submission.claimedMinutes, undefined);
+assert.throws(() => api.createServiceProposal({ ...practiceSubmission, claimedMinutes: 0 }, 'key'));
+
+// Competition claims: validated bodies, echo intent, unknown-outcome recovery and close races.
+assert.equal((await read(() => api.listMyCompetitionClaims(), 'GET', '/v1/users/me/points/competition-claims', cursorPage([claim]))).items[0].claimId, 'claim-1');
+await badRead(() => api.listMyCompetitionClaims(), 'GET', '/v1/users/me/points/competition-claims', cursorPage([{ ...claim, personId: 'other' }]));
+for (const bad of [
+  { ...claimSubmission, fileIds: [] },
+  { ...claimSubmission, fileIds: ['x', 'x'] },
+  { ...claimSubmission, claimedAward: 'GOLD' },
+  { ...claimSubmission, registeredEditionId: 'edition-1' },
+  { ...claimSubmission, eventName: ' ' },
+  { ...claimSubmission, description: '长'.repeat(2001) },
+  { ...claimSubmission, userId: 'other' },
+  { ...claimSubmission, occurredOn: '2026-13-40' },
+]) assert.throws(() => api.createCompetitionClaim(bad, 'key'));
+const registeredSubmission = { organizationId: 'org-a', plan: planRef, registeredEditionId: 'edition-1', claimedAward: 'PARTICIPATION', description: '参赛说明', fileIds: ['file-1'] };
+assert.throws(() => api.createCompetitionClaim({ ...registeredSubmission, eventName: '手填赛事' }, 'key'));
+assert.equal((await read(() => api.getMyCompetitionClaim('claim-1'), 'GET', '/v1/users/me/points/competition-claims/claim-1', claim)).status, 'PENDING');
+await badRead(() => api.getMyCompetitionClaim('claim-1'), 'GET', '/v1/users/me/points/competition-claims/claim-1', { ...claim, claimId: 'other' });
+p = api.createCompetitionClaim(claimSubmission, 'echo-org'); await flush(); r = takePoints('POST', '/competition-claims');
+respond(r, { ...claim, submission: { ...claimSubmission, organizationId: 'other-org' } }, 201); await assert.rejects(p, HttpError);
+const mutableClaim = clone(claimSubmission), cop = operations.competitionClaimOperation(mutableClaim);
+mutableClaim.description = 'changed'; mutableClaim.fileIds.push('injected');
+p = cop.submit(); assert.equal(cop.submit(), p); await flush(); r = takePoints('POST', '/competition-claims');
+assert.deepEqual(clone(r.data), claimSubmission); const claimKey = r.header['Idempotency-Key']; assert.match(claimKey, /^[A-Za-z0-9_-]{1,128}$/);
+r.fail({ errMsg: 'request:fail timeout' }); await assert.rejects(p, NetworkError); assert.equal(cop.state, 'UNKNOWN');
+p = cop.submit(); await flush(); r = takePoints('POST', '/competition-claims'); assert.equal(r.header['Idempotency-Key'], claimKey); assert.deepEqual(clone(r.data), claimSubmission);
+respond(r, { type: '/problems/points-state-conflict', status: 409 }, 409); await assert.rejects(p, e => e.problemType === '/problems/points-state-conflict'); assert.equal(cop.state, 'UNKNOWN');
+p = cop.submit(); await flush(); r = takePoints('POST', '/competition-claims'); respond(r, claim, 201); assert.equal((await p).status, 'PENDING'); assert.equal(cop.state, 'CONFIRMED');
+p = cop.submit(); await flush(); r = takePoints('GET', '/competition-claims/claim-1'); respond(r, { ...claim, status: 'APPROVED', recordId: 'record-9', decidedByUserId: 'reviewer-1', decidedAt: '2026-12-02T01:00:00Z', decisionReason: '核实通过' }); assert.equal((await p).status, 'APPROVED');
+const freshClaim = operations.competitionClaimOperation(claimSubmission); p = freshClaim.submit(); await flush(); r = takePoints('POST', '/competition-claims'); assert.notEqual(r.header['Idempotency-Key'], claimKey); respond(r, { type: '/problems/points-ineligible', status: 403 }, 403); await assert.rejects(p, e => e.statusCode === 403); assert.equal(freshClaim.state, 'REJECTED'); await assert.rejects(freshClaim.submit());
+const claimClosing = operations.competitionClaimCloseOperation('claim-1', { reason: '退出申报' });
+p = claimClosing.submit(); await flush(); r = takePoints('POST', '/competition-claims/claim-1:close');
+const claimCloseKey = r.header['Idempotency-Key']; assert.deepEqual(clone(r.data), { reason: '退出申报' });
+r.fail({ errMsg: 'request:fail timeout' }); await assert.rejects(p, NetworkError); assert.equal(claimClosing.state, 'UNKNOWN');
+p = claimClosing.submit(); await flush(); r = takePoints('GET', '/competition-claims/claim-1'); respond(r, claim); await flush();
+r = takePoints('POST', '/competition-claims/claim-1:close'); assert.equal(r.header['Idempotency-Key'], claimCloseKey); respond(r, { ...claim, status: 'CLOSED', decidedByUserId: 'user-1', decidedAt: '2026-12-02T01:00:00Z', decisionReason: '退出申报' }); assert.equal((await p).status, 'CLOSED');
+p = claimClosing.submit(); await flush(); r = takePoints('GET', '/competition-claims/claim-1'); respond(r, { ...claim, status: 'CLOSED' }); assert.equal((await p).status, 'CLOSED'); assert.equal(requests.length, 0);
+const claimRace = operations.competitionClaimCloseOperation('claim-1', { reason: '主动结束' });
+p = claimRace.submit(); await flush(); r = takePoints('POST', '/competition-claims/claim-1:close'); respond(r, { type: '/problems/points-state-conflict', status: 409 }, 409); await assert.rejects(p);
+p = claimRace.submit(); await flush(); r = takePoints('GET', '/competition-claims/claim-1'); respond(r, { ...claim, status: 'APPROVED', recordId: 'record-9', decidedByUserId: 'reviewer-1', decidedAt: '2026-12-02T01:00:00Z', decisionReason: '核实通过' }); assert.equal((await p).status, 'APPROVED'); assert.equal(requests.length, 0);
+assert.throws(() => operations.competitionClaimCloseOperation('claim-1', { reason: ' ' }));
+
 // Personal assignments and check-in/out: server time is authoritative, each event at most once.
 assert.equal((await read(() => api.listMyServiceAssignments(), 'GET', '/v1/users/me/service-assignments', cursorPage([assignment]))).items[0].session.sessionId, 'session-1');
 await badRead(() => api.listMyServiceAssignments(), 'GET', '/v1/users/me/service-assignments', cursorPage([{ ...assignment, participation: { ...participation, personId: 'other' } }]));
@@ -234,6 +332,10 @@ await badRead(() => api.getMyServiceAssignment('session-1'), 'GET', '/v1/users/m
 assert.equal((await read(() => api.getMyPointFile('file-1'), 'GET', '/v1/users/me/points/files/file-1', file)).fileId, 'file-1');
 await badRead(() => api.getMyPointFile('file-1'), 'GET', '/v1/users/me/points/files/file-1', { ...file, ownerUserId: 'other' });
 await badRead(() => api.getMyPointFile('file-1'), 'GET', '/v1/users/me/points/files/file-1', { ...file, proposalId: 'prop-1' });
+// A bound file carries exactly one binding: proposalId or competitionClaimId, never both or unbound expiry.
+assert.equal((await read(() => api.getMyPointFile('file-1'), 'GET', '/v1/users/me/points/files/file-1', { ...file, unboundExpiresAt: undefined, competitionClaimId: 'claim-1' })).competitionClaimId, 'claim-1');
+await badRead(() => api.getMyPointFile('file-1'), 'GET', '/v1/users/me/points/files/file-1', { ...file, competitionClaimId: 'claim-1' });
+await badRead(() => api.getMyPointFile('file-1'), 'GET', '/v1/users/me/points/files/file-1', { ...file, unboundExpiresAt: undefined, proposalId: 'prop-1', competitionClaimId: 'claim-1' });
 assert.equal((await read(() => api.getMyPointFileAccess('file-1'), 'GET', '/v1/users/me/points/files/file-1/access', { url: 'https://private.invalid/signed', expiresAt: at })).url, 'https://private.invalid/signed');
 await badRead(() => api.getMyPointFileAccess('file-1'), 'GET', '/v1/users/me/points/files/file-1/access', { url: 'http://public.invalid/file', expiresAt: at });
 for (const bad of [{ ...declaration, kind: 'VIDEO' }, { ...declaration, sizeBytes: 10485761 }, { ...declaration, kind: 'IMAGE' }, { ...declaration, url: 'https://public.invalid' }]) assert.throws(() => api.createPointFileUploadCredentials([bad], 'key'));
@@ -271,11 +373,11 @@ p = abandoned.upload(); await flush(); r = takePoints('POST', '/file-upload-cred
 identity = { id: 'other' }; watchers.forEach(f => f()); sdk.cb(null, {}); await assert.rejects(p, AuthError); assert.equal(requests.length, 0);
 identity = { id: 'user-1' }; watchers.forEach(f => f());
 // Account change and logout/relogin invalidate outstanding reads and reusable operation handles.
-p = api.getMyServicePointsSummary(); await flush(); r = takePoints('GET', '/service-summary'); identity = { id: 'other' }; watchers.forEach(f => f()); respond(r, summary); await assert.rejects(p, AuthError);
+p = api.listMyPointsPlans(); await flush(); r = takePoints('GET', '/plans'); identity = { id: 'other' }; watchers.forEach(f => f()); respond(r, cursorPage([plan])); await assert.rejects(p, AuthError);
 identity = { id: '' }; watchers.forEach(f => f()); identity = { id: 'user-1' }; watchers.forEach(f => f()); await assert.rejects(op.submit(), AuthError);
 await assert.rejects(closing.submit(), AuthError);
 await assert.rejects(checkIn.submit(), AuthError);
 assert.equal(requests.length, 0); assert.equal(uploads.length, 0);
 assert.ok(authCalls.every(([mode, retry]) => mode === 'required' && retry === false));
 const logged = JSON.stringify(logs); for (const secret of ['test-token', 'test-sts-secret', 'test-sts-token', '服务说明', 'https://private.invalid/signed']) assert.ok(!logged.includes(secret), secret + ' leaked');
-console.log('PASS service-hours-r1 consumer: pinned Contracts lock, real shared HTTP + real COS adapter with synthetic wx/COS boundaries; proposal/record/summary/assignment DTOs, cursor pagination, check-in/out idempotency, private files, account isolation. Backend/device NOT_RUN.');
+console.log('PASS unified points consumer: pinned Contracts lock, real shared HTTP + real COS adapter with synthetic wx/COS boundaries; plan/summary/entry/intake/edition/claim DTOs, proposal/record/assignment facts, cursor pagination, claim create/close idempotency, private files, account isolation. Backend/device NOT_RUN.');

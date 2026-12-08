@@ -46,6 +46,8 @@
         "pages/points-apply/index",
         "pages/points-applications/index",
         "pages/points-application/index",
+        "pages/competition-claim/index",
+        "pages/competition-claim-detail/index",
         "pages/service-assignments/index",
         "pages/service-assignment/index"
       ]

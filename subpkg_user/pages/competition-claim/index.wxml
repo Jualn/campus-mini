@@ -1,0 +1,317 @@
+<page-navigation title="竞赛申报" surface="page" />
+<view class="points-page">
+  <view class="apply-guide">
+    <view class="apply-guide__steps" aria-label="申报流程">
+      <view class="apply-guide__step apply-guide__step--current">
+        <text class="apply-guide__number">1</text>
+        <text class="apply-guide__label">填写申报</text>
+      </view>
+      <view class="apply-guide__line" aria-hidden="true" />
+      <view class="apply-guide__step">
+        <text class="apply-guide__number">2</text>
+        <text class="apply-guide__label">上传证明</text>
+      </view>
+      <view class="apply-guide__line" aria-hidden="true" />
+      <view class="apply-guide__step">
+        <text class="apply-guide__number">3</text>
+        <text class="apply-guide__label">组织审核</text>
+      </view>
+    </view>
+    <text class="apply-guide__caption">提交成功不代表获奖认定；赛事身份与奖项以审核认定为准，计分按所选方案计算。</text>
+  </view>
+
+  <load-state
+    wx:if="{{loading}}"
+    mode="loading"
+    title="正在确认申报资格"
+    description="正在核对人员档案、业务阶段、受理组织与开放申报"
+    fill-viewport
+    viewport-offset="330"
+  />
+  <load-state
+    wx:elif="{{error}}"
+    mode="error"
+    title="暂时无法确认申报资格"
+    description="{{error}}"
+    action-text="重新查询"
+    bind:action="refresh"
+    fill-viewport
+    viewport-offset="330"
+  />
+
+  <view wx:elif="{{result}}" class="result-sheet" role="status">
+    <view class="result-sheet__heading">
+      <text class="result-sheet__label">申报回执</text>
+      <text class="points-status points-status--{{resultStatusTone}}">{{resultStatusLabel}}</text>
+    </view>
+    <text class="result-sheet__title">{{result.status === 'PENDING' ? '申报已提交，等待审核' : result.status === 'APPROVED' ? '申报已审核通过' : result.status === 'REJECTED' ? '申报未通过审核' : '申报已结束'}}</text>
+    <text class="result-sheet__description">{{result.status === 'PENDING' ? '受理组织将核实赛事与奖项。手填赛事为待核实信息，认定结果以审核为准。' : '进入详情可查看完整审核信息与证明材料。'}}</text>
+
+    <view class="result-sheet__summary">
+      <view class="result-sheet__row">
+        <text class="result-sheet__row-label">赛事</text>
+        <text class="result-sheet__row-value">{{resultTitle}}</text>
+      </view>
+      <view class="result-sheet__row">
+        <text class="result-sheet__row-label">申报奖项</text>
+        <text class="result-sheet__row-value">{{resultAwardLabel}}</text>
+      </view>
+      <view class="result-sheet__row">
+        <text class="result-sheet__row-label">申报编号</text>
+        <text class="result-sheet__row-value result-sheet__row-value--id" selectable>{{result.claimId}}</text>
+      </view>
+      <view wx:if="{{result.decisionReason}}" class="result-sheet__row">
+        <text class="result-sheet__row-label">处理说明</text>
+        <text class="result-sheet__row-value points-text">{{result.decisionReason}}</text>
+      </view>
+    </view>
+
+    <button class="points-button points-button--primary result-sheet__primary" bindtap="openResult">查看申报详情</button>
+    <navigator class="points-button points-button--plain result-sheet__secondary" url="/subpkg_user/pages/points-applications/index?tab=claims">查看全部竞赛申报</navigator>
+  </view>
+
+  <view wx:elif="{{notice}}" class="points-surface eligibility-state">
+    <view class="eligibility-state__mark" aria-hidden="true">!</view>
+    <text class="eligibility-state__title">当前暂不能提交竞赛申报</text>
+    <text class="eligibility-state__description">{{notice}}</text>
+    <navigator class="points-button points-button--secondary eligibility-state__button" url="/subpkg_user/pages/party-identity/index">查看人员关联与身份</navigator>
+    <button class="points-button points-button--plain eligibility-state__button" bindtap="refresh">重新查询资格</button>
+  </view>
+
+  <block wx:elif="{{eligible}}">
+    <view class="points-section form-section">
+      <view class="points-section__heading">
+        <view class="points-section__heading-copy">
+          <text class="points-section__title">先选择受理组织与赛事</text>
+          <text class="points-section__description">带 <text class="required-star">*</text> 的内容必须填写</text>
+        </view>
+      </view>
+
+      <view class="points-surface form-sheet">
+        <view class="field-block">
+          <view class="field-block__label-row">
+            <text class="field-block__label">受理组织 <text class="required-star">*</text></text>
+            <button class="points-text-button" bindtap="refresh" disabled="{{locked || submitting || selecting}}">重新查询</button>
+          </view>
+          <picker range="{{organizations}}" range-key="name" value="{{organizationIndex}}" disabled="{{locked || submitting}}" bindchange="chooseOrganization">
+            <view class="picker-control {{organizationIndex < 0 ? 'picker-control--placeholder' : ''}}" aria-label="选择受理组织">
+              <text>{{organizationIndex >= 0 ? organizations[organizationIndex].name : '请选择受理组织'}}</text>
+              <ui-icon name="chevron-right" size="sm" />
+            </view>
+          </picker>
+          <text class="field-block__help">竞赛申报按组织当前开放的方案受理，提交后由所选组织审核。</text>
+          <text wx:if="{{organizationError}}" class="points-field-error" role="alert">{{organizationError}}</text>
+        </view>
+
+        <view wx:if="{{organizationIndex >= 0}}" class="field-block">
+          <view class="field-block__label-row">
+            <text class="field-block__label">申报选项 <text class="required-star">*</text></text>
+          </view>
+          <view wx:if="{{intakeEmpty}}" class="picker-control picker-control--placeholder" aria-label="该组织未开放竞赛申报">
+            <text>该组织当前未开放竞赛申报</text>
+          </view>
+          <picker wx:else range="{{intakeOptions}}" value="{{intakeIndex}}" disabled="{{locked || submitting || !intakeOptions.length}}" bindchange="chooseIntake">
+            <view class="picker-control {{intakeIndex < 0 ? 'picker-control--placeholder' : ''}}" aria-label="选择竞赛申报选项">
+              <text>{{intakeIndex >= 0 ? intakeOptions[intakeIndex] : intakeOptions.length ? '请选择申报选项' : '正在读取开放申报'}}</text>
+              <ui-icon name="chevron-right" size="sm" />
+            </view>
+          </picker>
+          <text wx:if="{{intakeTruncated}}" class="field-block__help">选项较多，仅显示前 100 个。</text>
+          <text wx:if="{{evidenceText}}" class="field-block__help">证明要求：{{evidenceText}}</text>
+        </view>
+
+        <view wx:if="{{intakeIndex >= 0}}" class="field-block">
+          <view class="field-block__label-row">
+            <text class="field-block__label">赛事信息 <text class="required-star">*</text></text>
+          </view>
+          <view class="kind-chips" role="tablist" aria-label="选择赛事填写方式">
+            <button class="kind-chip {{editionMode === 'REGISTERED' ? 'kind-chip--active' : ''}}" data-mode="REGISTERED" bindtap="switchEditionMode" hover-class="kind-chip--hover" disabled="{{locked || submitting}}" role="tab" aria-selected="{{editionMode === 'REGISTERED'}}">选择已登记赛事</button>
+            <button class="kind-chip {{editionMode === 'MANUAL' ? 'kind-chip--active' : ''}}" data-mode="MANUAL" bindtap="switchEditionMode" hover-class="kind-chip--hover" disabled="{{locked || submitting}}" role="tab" aria-selected="{{editionMode === 'MANUAL'}}">手填赛事</button>
+          </view>
+
+          <block wx:if="{{editionMode === 'REGISTERED'}}">
+            <picker range="{{editionOptions}}" value="{{editionIndex}}" disabled="{{locked || submitting || !editionOptions.length}}" bindchange="chooseEdition">
+              <view class="picker-control {{editionIndex < 0 ? 'picker-control--placeholder' : ''}}" aria-label="选择已登记赛事">
+                <text>{{editionIndex >= 0 ? editionOptions[editionIndex] : editionOptions.length ? '请选择赛事' : '暂无已登记赛事，可手填'}}</text>
+                <ui-icon name="chevron-right" size="sm" />
+              </view>
+            </picker>
+            <text wx:if="{{editionTruncated}}" class="field-block__help">赛事较多，仅显示前 100 个；未收录赛事可手填。</text>
+            <text wx:if="{{editionsError}}" class="field-block__help">{{editionsError}}</text>
+          </block>
+
+          <block wx:else>
+            <input
+              class="form-control"
+              value="{{eventName}}"
+              maxlength="200"
+              placeholder="赛事名称（必填）"
+              placeholder-class="form-control__placeholder"
+              disabled="{{locked || submitting}}"
+              aria-label="赛事名称，必填"
+              bindinput="inputEventName"
+            />
+            <input
+              class="form-control"
+              value="{{organizer}}"
+              maxlength="200"
+              placeholder="主办方（必填）"
+              placeholder-class="form-control__placeholder"
+              disabled="{{locked || submitting}}"
+              aria-label="主办方，必填"
+              bindinput="inputOrganizer"
+            />
+            <input
+              class="form-control"
+              value="{{edition}}"
+              maxlength="200"
+              placeholder="届次（必填），例如：2026 年第十届"
+              placeholder-class="form-control__placeholder"
+              disabled="{{locked || submitting}}"
+              aria-label="届次，必填"
+              bindinput="inputEdition"
+            />
+            <input
+              class="form-control"
+              value="{{discipline}}"
+              maxlength="200"
+              placeholder="赛项（选填）"
+              placeholder-class="form-control__placeholder"
+              disabled="{{locked || submitting}}"
+              aria-label="赛项，选填"
+              bindinput="inputDiscipline"
+            />
+            <text class="field-block__help">手填赛事为待核实信息，审核时由服务端关联或登记真实赛事身份。</text>
+          </block>
+          <text wx:if="{{manualError}}" class="points-field-error" role="alert">{{manualError}}</text>
+        </view>
+
+        <view wx:if="{{intakeIndex >= 0}}" class="field-block">
+          <view class="field-block__label-row">
+            <text class="field-block__label">申报奖项 <text class="required-star">*</text></text>
+          </view>
+          <picker range="{{awards}}" value="{{awardIndex}}" disabled="{{locked || submitting}}" bindchange="chooseAward">
+            <view class="picker-control {{awardIndex < 0 ? 'picker-control--placeholder' : ''}}" aria-label="选择申报奖项">
+              <text>{{awardIndex >= 0 ? awards[awardIndex] : '请选择申报奖项'}}</text>
+              <ui-icon name="chevron-right" size="sm" />
+            </view>
+          </picker>
+          <text class="field-block__help">仅参赛可选「参与」；同一赛事届次按最高有效奖项认定。</text>
+          <text wx:if="{{awardError}}" class="points-field-error" role="alert">{{awardError}}</text>
+        </view>
+
+        <view wx:if="{{intakeIndex >= 0}}" class="field-block">
+          <view class="field-block__label-row">
+            <text class="field-block__label">发生日期 <text class="field-block__optional">选填</text></text>
+          </view>
+          <picker mode="date" value="{{occurredOn}}" disabled="{{locked || submitting}}" bindchange="chooseOccurredOn">
+            <view class="picker-control {{!occurredOn ? 'picker-control--placeholder' : ''}}" aria-label="选择参赛发生日期">
+              <text>{{occurredOn || '请选择真实发生日期'}}</text>
+              <ui-icon name="chevron-right" size="sm" />
+            </view>
+          </picker>
+        </view>
+
+        <view wx:if="{{intakeIndex >= 0}}" class="field-block">
+          <view class="field-block__label-row">
+            <text class="field-block__label">赛事类型 <text class="field-block__optional">选填</text></text>
+          </view>
+          <input
+            class="form-control"
+            value="{{eventType}}"
+            maxlength="120"
+            placeholder="{{acceptedEventTypes.length ? '例如：' + acceptedEventTypes[0] : '赛事类型，如学科竞赛、创新创业'}}"
+            placeholder-class="form-control__placeholder"
+            disabled="{{locked || submitting}}"
+            aria-label="赛事类型，选填"
+            bindinput="inputEventType"
+          />
+          <text wx:if="{{acceptedEventTypes.length}}" class="field-block__help">方案接受的类型：{{acceptedEventTypes}}</text>
+        </view>
+
+        <view wx:if="{{intakeIndex >= 0}}" class="field-block field-block--last">
+          <view class="field-block__label-row">
+            <text class="field-block__label">申报说明 <text class="required-star">*</text></text>
+            <text class="field-block__counter">{{descriptionLength}}/2000</text>
+          </view>
+          <textarea
+            class="form-control form-control--textarea"
+            value="{{description}}"
+            maxlength="2000"
+            auto-height
+            placeholder="说明参赛经过、获奖情况，以及证明材料能佐证的内容"
+            placeholder-class="form-control__placeholder"
+            disabled="{{locked || submitting}}"
+            aria-label="申报说明，必填"
+            aria-invalid="{{descriptionError ? 'true' : 'false'}}"
+            bindinput="inputDescription"
+          />
+          <text wx:if="{{descriptionError}}" class="points-field-error" role="alert">{{descriptionError}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{intakeIndex >= 0}}" class="points-section form-section">
+      <view class="points-section__heading">
+        <view class="points-section__heading-copy">
+          <text class="points-section__title">再添加参赛证明（必填）</text>
+          <text class="points-section__description">提交时逐份安全上传并登记，随申报保留</text>
+        </view>
+        <text class="points-section__aside">{{files.length}}/9</text>
+      </view>
+
+      <view class="points-surface materials-sheet">
+        <text class="materials-sheet__description">支持 JPG、PNG、WebP、PDF、Word、MP4，每份不超过 10MiB。至少 1 份，仅用于本次申报与审核。</text>
+
+        <view wx:if="{{files.length}}" class="material-list">
+          <view wx:for="{{files}}" wx:key="key" class="material-item">
+            <view class="material-item__type"><text>{{item.typeLabel}}</text></view>
+            <view class="material-item__body">
+              <text class="material-item__name">{{item.name}}</text>
+              <text class="material-item__status">{{item.status}}</text>
+            </view>
+            <button class="material-item__remove" data-index="{{index}}" disabled="{{locked || submitting || selecting}}" bindtap="removeFile" aria-label="移除材料 {{item.name}}">
+              <ui-icon name="close" size="sm" />
+            </button>
+          </view>
+        </view>
+
+        <button class="add-material {{files.length ? 'add-material--compact' : ''}}" bindtap="chooseFile" disabled="{{locked || submitting || selecting || files.length >= 9}}" loading="{{selecting}}" hover-class="add-material--hover">
+          <view wx:if="{{!selecting}}" class="add-material__icon"><ui-icon name="plus" size="md" /></view>
+          <view class="add-material__copy">
+            <text class="add-material__title">{{selecting ? '正在选择文件…' : files.length >= 9 ? '已添加 9 份材料' : '从微信聊天选择文件'}}</text>
+            <text wx:if="{{!selecting && files.length < 9}}" class="add-material__description">{{files.length ? '继续添加材料' : '获奖证书、参赛证明等，提交前仍可移除'}}</text>
+          </view>
+        </button>
+        <text wx:if="{{materialError}}" class="points-field-error materials-sheet__error" role="alert">{{materialError}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{unknown}}" class="points-notice points-notice--warning" role="alert">
+      <text class="points-notice__mark">!</text>
+      <view class="points-notice__body">
+        <text class="points-notice__title">提交结果尚未确认</text>
+        <text class="points-notice__text">请勿离开或另建申报。下方按钮会沿用本次操作查询或恢复，避免重复提交。</text>
+      </view>
+    </view>
+    <view wx:if="{{feedback && !materialError}}" class="points-notice points-notice--error" role="alert">
+      <text class="points-notice__mark">!</text>
+      <view class="points-notice__body">
+        <text class="points-notice__title">暂时还不能提交</text>
+        <text class="points-notice__text">{{feedback}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{intakeIndex >= 0}}" class="submit-area">
+      <button class="points-button points-button--primary submit-area__button" bindtap="submit" loading="{{submitting}}" disabled="{{submitting || selecting}}" hover-class="points-button--hover">
+        {{unknown ? '查询并恢复本次提交' : submitting ? '正在安全上传并提交…' : '提交竞赛申报'}}
+      </button>
+      <text class="submit-area__hint">提交后由受理组织审核，审核通过并认定后才会计入积分。</text>
+    </view>
+  </block>
+
+  <view wx:if="{{feedback && !eligible && !result && !loading && !error}}" class="points-notice points-notice--error" role="alert">
+    <text class="points-notice__mark">!</text>
+    <view class="points-notice__body"><text class="points-notice__text">{{feedback}}</text></view>
+  </view>
+</view>

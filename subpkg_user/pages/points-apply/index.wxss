@@ -246,6 +246,13 @@
   font-weight: var(--weight-bold);
 }
 
+.field-block__optional {
+  margin-left: 8rpx;
+  font-size: var(--font-xs);
+  font-weight: var(--weight-regular);
+  color: var(--color-text-tertiary);
+}
+
 .field-block__counter {
   flex-shrink: 0;
   font-size: var(--font-xs);

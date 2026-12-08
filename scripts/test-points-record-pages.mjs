@@ -19,8 +19,11 @@ const proposal = (id, status = 'PENDING') => ({
   submittedBindingId: 'binding-1', membershipId: 'cycle', submittedAt: at, submission: clone(submission), status,
   ...(status === 'PENDING' ? {} : { resolution: { actorUserId: status === 'CLOSED' ? 'user-1' : 'reviewer-1', decidedAt: '2026-12-01T02:00:00Z', reason: status === 'APPROVED' ? '核对通过' : status === 'REJECTED' ? '证明不足' : '结束提议', ...(status === 'APPROVED' ? { recognizedMinutes: 60, recordId: 'record-1', recordVersion: 'v2' } : {}) } }),
 });
-const record = { recordId: 'record-1', itemId: 'item-1', itemTitle: '社区志愿服务', sessionId: 'session-1', personId: 'person-1', personDisplayName: '申请人', organizationId: 'org', category: 'VOLUNTEERING', occurrence: { kind: 'DATE', date: '2026-11-20' }, source: 'PARTICIPATION', state: 'EFFECTIVE', minutes: 60, version: 'v2', ruleVersion: 'service-hours-r1', recognizedAt: at };
-const summary = { ruleVersion: 'service-hours-r1', evaluatedAt: at, excludedPartialPeriodCount: 1, metrics: { volunteeringMinutes: 60, volunteeringCount: 3, volunteeringPoints: '0.50', dutyMinutes: 20, dutyCount: 1, dutyPoints: '0.11', totalPoints: '0.61' } };
+const record = { recordId: 'record-1', itemId: 'item-1', itemTitle: '社区志愿服务', sessionId: 'session-1', personId: 'person-1', personDisplayName: '申请人', organizationId: 'org', category: 'VOLUNTEERING', occurrence: { kind: 'DATE', date: '2026-11-20' }, source: 'PARTICIPATION', state: 'EFFECTIVE', minutes: 60, version: 'v2', recognizedAt: at };
+const plan = { planId: 'plan-1', organizationId: 'org', name: '综合素质计分', status: 'ACTIVE', version: 'v1' };
+const summary = { plan, period: { from: '2026-01-01', through: '2026-12-08' }, personId: 'person-1', evaluatedAt: at, totalPoints: '2.25', projects: [{ project: 'VOLUNTEERING', points: '0.50', count: 3, minutes: 60 }, { project: 'LEARNING_TASK', points: '1.00', count: 1 }, { project: 'COMPETITION', points: '0.75', count: 1 }] };
+const entry = { entryId: 'entry-1', personId: 'person-1', organizationId: 'org', plan: { planId: 'plan-1', revisionId: 'rev-1' }, project: 'VOLUNTEERING', scopePeriod: { from: '2026-11-01', through: '2026-11-30' }, source: { kind: 'SERVICE_PARTICIPATION', recordId: 'record-1', sessionId: 'session-1' }, state: 'COUNTED', reasonCode: 'COUNTED', title: '社区志愿服务', statusText: '已确认 60 分钟 · 计 0.50 分', points: '0.50', minutes: 60, postedAt: at, updatedAt: at, version: 'e1' };
+const claim = { claimId: 'claim-1', version: 'c1', personId: 'person-1', submittedUserId: 'user-1', submittedBindingId: 'binding-1', membershipId: 'cycle', submittedAt: at, submission: { organizationId: 'org', plan: { planId: 'plan-1', revisionId: 'rev-1' }, eventName: '程序设计竞赛', organizer: '校团委', edition: '2026 第十届', claimedAward: 'SCHOOL', description: '获奖说明', fileIds: ['file-1'] }, status: 'PENDING' };
 const wx = {
   navigateTo: o => navigations.push(o), canIUse: () => true,
   getFileSystemManager: () => ({ unlink: o => removed.push(o.filePath) }),
@@ -30,11 +33,16 @@ const wx = {
 };
 const api = {
   listMyServiceProposals: q => request('list', q),
+  listMyCompetitionClaims: q => request('claims', q),
   getMyServiceProposal: id => request('detail', id),
   getMyServiceAssignment: id => request('assignment', id),
   getMyServiceRecordHistory: id => request('history', id),
-  getMyServicePointsSummary: () => request('summary'),
+  listMyPointsPlans: q => request('plans', q),
+  getMyPointsSummary: (planId, q) => request('summary', { planId, ...q }),
+  listMyPointsEntries: (planId, q) => request('entries', { planId, ...q }),
+  getMyPointsEntry: (planId, entryId) => request('entry', { planId, entryId }),
   listMyServiceRecords: q => request('records', q),
+  serviceDate: v => { if (typeof v !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(v)) throw new Error('Bad date'); const d = new Date(v + 'T00:00:00Z'); if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== v) throw new Error('Bad date'); return v; },
   getMyPointFile: async fileId => {
     if (metadataFailure) throw new Error('No material access');
     return { fileId, fileName: metadataVideo ? '材料.mp4' : '材料.pdf', proposalId: metadataForeign ? 'other' : 'id/1', kind: metadataVideo ? 'VIDEO' : 'PDF', contentType: metadataVideo ? 'video/mp4' : 'application/pdf' };
@@ -83,6 +91,16 @@ pending = list.refresh(); const old = take('list'); list.filterChanged({ detail:
 r.resolve({ items: [proposal('new', 'APPROVED')], nextCursor: null }); await flush(); old.resolve({ items: [proposal('stale')], nextCursor: null }); await pending;
 assert.equal(list.data.rows[0].proposalId, 'new');
 for (const fn of listeners) fn(); assert.equal(list.data.rows.length, 0); r = take('list'); r.resolve({ items: [], nextCursor: null }); await flush(); assert.equal(list.data.error, '');
+// Competition claims tab: separate cursor list, award labels and claim-detail navigation.
+list.switchTab({ currentTarget: { dataset: { tab: 'claims' } } }); r = take('claims'); assert.deepEqual(clone(r.args), { limit: 20 });
+r.resolve({ items: [claim], nextCursor: 'cc1' }); await flush();
+assert.equal(list.data.claimRows[0].awardLabel, '校级获奖'); assert.equal(list.data.claimRows[0].title, '程序设计竞赛'); assert.equal(list.data.claimsHasMore, true);
+list.open({ currentTarget: { dataset: { id: 'claim-1' } } }); assert.match(navigations.pop().url, /competition-claim-detail\/index\?claimId=claim-1$/);
+list.open({ currentTarget: { dataset: { id: 'injected' } } }); assert.equal(navigations.length, 0);
+pending = list.more(); r = take('claims'); assert.equal(r.args.cursor, 'cc1'); r.resolve({ items: [{ ...claim, claimId: 'claim-2', status: 'REJECTED', decidedAt: '2026-12-02T01:00:00Z', decisionReason: '证明不足' }], nextCursor: null }); await pending;
+assert.equal(list.data.claimRows.length, 2); assert.equal(list.data.claimRows[1].statusLabel, '已驳回'); assert.equal(list.data.claimsHasMore, false);
+list.switchTab({ currentTarget: { dataset: { tab: 'proposals' } } }); r = take('list'); r.resolve({ items: [], nextCursor: null }); await flush();
+const claimsQuery = page(listDefinition, { tab: 'claims' }); r = take('claims'); r.resolve({ items: [], nextCursor: null }); await flush(); assert.equal(claimsQuery.data.tab, 'claims'); claimsQuery.onUnload();
 list.onHide(); list.onShow(); r = take('list'); r.reject(new Error('当前人员无权访问')); await flush(); assert.equal(list.data.error, '当前人员无权访问'); assert.equal(list.data.rows.length, 0); list.onUnload(); assert.equal(listeners.size, 0);
 
 // Proposal detail: private materials, close intent lifecycle and record-history link.
@@ -143,26 +161,64 @@ r.resolve({ item: { itemId: 'item-1', organizationId: 'org', category: 'VOLUNTEE
 assert.match(sessionDetail.data.targetTitle, /社区志愿服务/); assert.match(sessionDetail.data.targetMeta, /2026-11-20/);
 sessionDetail.onUnload();
 
-// The summary Page shows provider metrics and cursor-paged records; recordId scopes to immutable history.
+// The points Page is plan+period scoped: summary and entries come from the unified program;
+// the records tab keeps the recognized service ledger; recordId/entryId scope to immutable histories.
 mocks['../../../actions/current-user'] = { getCurrentIdentity: () => ({ id: 'user-1' }), watchCurrentIdentity: () => () => {} };
 mocks['../../../services/person-binding'].getMyPersonBinding = async () => ({ state: 'BOUND', personStatus: 'ACTIVE' });
 const ledgerDefinition = load('subpkg_user/pages/person-points/index.ts');
 const book = page(ledgerDefinition); await flush();
-let summaryRequest = take('summary'); let recordsRequest = take('records');
-assert.deepEqual(clone(recordsRequest.args), { limit: 20 });
-summaryRequest.resolve(summary); recordsRequest.resolve({ items: [record], nextCursor: 'c1' }); await flush();
-assert.equal(book.data.state, 'bound'); assert.equal(book.data.summary.metrics.totalPoints, '0.61');
-assert.match(book.data.summary.partialHint, /1 条/); assert.equal(book.data.records[0].minutesText, '60'); assert.equal(book.data.hasMore, true);
+r = take('plans'); assert.deepEqual(clone(r.args), { limit: 100 });
+r.resolve({ items: [plan], nextCursor: null }); await flush();
+let summaryRequest = take('summary'); let entriesRequest = take('entries');
+assert.equal(summaryRequest.args.planId, 'plan-1'); assert.equal(entriesRequest.args.planId, 'plan-1');
+assert.match(summaryRequest.args.from, /^\d{4}-\d\d-\d\d$/); assert.ok(summaryRequest.args.from <= summaryRequest.args.through);
+assert.equal(entriesRequest.args.limit, 20); assert.equal(entriesRequest.args.from, summaryRequest.args.from);
+summaryRequest.resolve(summary); entriesRequest.resolve({ items: [entry], nextCursor: 'e-c1' }); await flush();
+assert.equal(book.data.state, 'bound'); assert.equal(book.data.summary.totalPoints, '2.25');
+assert.equal(book.data.summary.projects[0].projectLabel, '志愿服务'); assert.equal(book.data.summary.projects[1].metaText, '1 次');
+assert.equal(book.data.entries[0].pointsText, '0.50'); assert.equal(book.data.entries[0].stateTone, 'success'); assert.equal(book.data.hasMore, true);
+pending = book.more(); await flush(); entriesRequest = take('entries'); assert.equal(entriesRequest.args.cursor, 'e-c1');
+entriesRequest.resolve({ items: [{ ...entry, entryId: 'entry-2', state: 'PENDING', reasonCode: 'AWAITING_CALCULATION', points: undefined, statusText: '计分待更新' }], nextCursor: null }); await pending;
+assert.equal(book.data.entries.length, 2); assert.equal(book.data.entries[1].pointsText, '—'); assert.equal(book.data.entries[1].stateTone, 'warning'); assert.equal(book.data.hasMore, false);
+// Project filter reloads only the entries list with the same plan/period.
+book.selectEntryFilter({ currentTarget: { dataset: { index: 1 } } }); await flush();
+entriesRequest = take('entries'); assert.equal(entriesRequest.args.project, 'VOLUNTEERING'); assert.equal(entriesRequest.args.cursor, undefined);
+entriesRequest.resolve({ items: [entry], nextCursor: null }); await flush();
+book.openEntry({ currentTarget: { dataset: { id: 'entry-1' } } }); assert.match(navigations.pop().url, /person-points\/index\?planId=plan-1&entryId=entry-1$/);
+book.openEntry({ currentTarget: { dataset: { id: 'injected' } } }); assert.equal(navigations.length, 0);
+// Records tab keeps the service ledger with its own category filter and period.
+book.switchTab({ currentTarget: { dataset: { tab: 'records' } } }); await flush();
+let recordsRequest = take('records'); assert.equal(recordsRequest.args.limit, 20); assert.equal(recordsRequest.args.from, book.data.periodFrom);
+recordsRequest.resolve({ items: [record], nextCursor: 'c1' }); await flush();
+assert.equal(book.data.records[0].minutesText, '60'); assert.equal(book.data.hasMore, true);
 pending = book.more(); await flush(); recordsRequest = take('records'); assert.equal(recordsRequest.args.cursor, 'c1');
 recordsRequest.resolve({ items: [{ ...record, recordId: 'record-2', state: 'REVOKED', minutes: undefined }], nextCursor: null }); await pending;
 assert.equal(book.data.records.length, 2); assert.equal(book.data.records[1].stateLabel, '已撤销'); assert.equal(book.data.hasMore, false);
-book.selectFilter({ currentTarget: { dataset: { index: 1 } } }); await flush();
-summaryRequest = take('summary'); recordsRequest = take('records'); assert.equal(recordsRequest.args.category, 'VOLUNTEERING');
-summaryRequest.resolve(summary); recordsRequest.resolve({ items: [record], nextCursor: null }); await flush();
+book.selectRecordFilter({ currentTarget: { dataset: { index: 3 } } }); await flush();
+recordsRequest = take('records'); assert.equal(recordsRequest.args.category, 'SOCIAL_PRACTICE');
+recordsRequest.resolve({ items: [{ ...record, category: 'SOCIAL_PRACTICE', minutes: undefined }], nextCursor: null }); await flush();
+assert.equal(book.data.records[0].categoryLabel, '社会实践'); assert.equal(book.data.records[0].minutesText, '—');
 book.openRecord({ currentTarget: { dataset: { id: 'record-1' } } }); assert.match(navigations.pop().url, /person-points\/index\?recordId=record-1$/);
-for (const fn of listeners) fn(); assert.equal(book.data.records.length, 0); await flush();
-take('summary').resolve(summary); take('records').resolve({ items: [], nextCursor: null }); await flush();
+// Plan change refreshes the summary; period change reloads both lists.
+book.switchTab({ currentTarget: { dataset: { tab: 'entries' } } }); await flush();
+entriesRequest = take('entries'); entriesRequest.resolve({ items: [entry], nextCursor: null }); await flush();
+book.choosePeriodFrom({ detail: { value: '2026-02-01' } }); await flush();
+summaryRequest = take('summary'); entriesRequest = take('entries'); assert.equal(summaryRequest.args.from, '2026-02-01');
+summaryRequest.resolve(summary); entriesRequest.resolve({ items: [], nextCursor: null }); await flush();
+book.choosePeriodFrom({ detail: { value: '2026-13-40' } }); assert.match(book.data.periodError, /有效日期/); assert.equal(requests.length, 0);
+book.choosePeriodThrough({ detail: { value: '2026-01-01' } }); assert.match(book.data.periodError, /不能晚于/);
+for (const fn of listeners) fn(); assert.equal(book.data.entries.length, 0); assert.equal(book.data.summary, null); await flush();
+r = take('plans'); r.resolve({ items: [plan], nextCursor: null }); await flush();
+take('summary').resolve(summary); take('entries').resolve({ items: [], nextCursor: null }); await flush();
 book.onUnload();
+// Entry detail scope: source navigation and immutable correction history.
+const entryScoped = page(ledgerDefinition, { planId: 'plan-1', entryId: 'entry-1' }); await flush();
+r = take('entry'); assert.deepEqual(clone(r.args), { planId: 'plan-1', entryId: 'entry-1' });
+r.resolve({ ...entry, previousPoints: '0.25', changeReason: '更正认定分钟', changes: [{ changedAt: '2026-12-02T01:00:00Z', previousPoints: '0.25', currentPoints: '0.50', reason: '更正认定分钟' }] }); await flush();
+assert.equal(entryScoped.data.entry.sourceKindLabel, '服务参与'); assert.match(entryScoped.data.entry.sourceUrl, /recordId=record-1$/);
+assert.equal(entryScoped.data.entry.changes.length, 1); assert.equal(entryScoped.data.entry.changes[0].previousText, '0.25');
+entryScoped.openEntrySource(); assert.match(navigations.pop().url, /recordId=record-1$/);
+entryScoped.onUnload();
 const scoped = page(ledgerDefinition, { recordId: 'record-1' }); await flush();
 r = take('history'); assert.equal(r.args, 'record-1');
 r.resolve({ record, revisions: [
@@ -172,10 +228,19 @@ r.resolve({ record, revisions: [
 assert.equal(scoped.data.summary, null); assert.equal(scoped.data.history.revisions.length, 2);
 assert.equal(scoped.data.history.revisions[1].actionLabel, '时长更正'); assert.equal(scoped.data.history.record.minutesText, '60');
 for (const fn of listeners) fn(); assert.equal(scoped.data.history, null); await flush(); r = take('history'); r.reject(new Error('当前绑定无权读取')); await flush(); assert.equal(scoped.data.history, null); scoped.onUnload();
+// No plans is an honest empty state, not an error; the records tab still works.
+api.listMyPointsPlans = () => request('plans-empty');
+const planless = page(ledgerDefinition); await flush();
+take('plans-empty').resolve({ items: [], nextCursor: null }); await flush();
+assert.equal(planless.data.state, 'bound'); assert.equal(planless.data.summary, null); assert.equal(planless.data.entries.length, 0); assert.equal(planless.data.planIndex, -1);
+planless.switchTab({ currentTarget: { dataset: { tab: 'records' } } }); await flush();
+recordsRequest = take('records'); recordsRequest.resolve({ items: [record], nextCursor: null }); await flush();
+assert.equal(planless.data.records.length, 1); planless.onUnload();
+api.listMyPointsPlans = q => request('plans', q);
 mocks['../../../services/person-binding'].getMyPersonBinding = async () => ({ state: 'UNBOUND', personStatus: 'ACTIVE' });
 const unbound = page(ledgerDefinition); await flush(); assert.equal(unbound.data.state, 'unbound'); assert.equal(requests.length, 0); unbound.onUnload();
 assert.equal(requests.length, 0); assert.equal(downloads.length, 0);
 const app = JSON.parse(fs.readFileSync(path.join(root, 'app.json'))), routes = app.subPackages.find(p => p.root === 'subpkg_user').pages;
-for (const route of ['points-application', 'points-applications', 'person-points', 'service-assignments', 'service-assignment']) assert.ok(routes.includes('pages/' + route + '/index'));
+for (const route of ['points-application', 'points-applications', 'person-points', 'competition-claim', 'competition-claim-detail', 'service-assignments', 'service-assignment']) assert.ok(routes.includes('pages/' + route + '/index'));
 assert.match(fs.readFileSync(path.join(root, 'subpkg_user/pages/points-apply/index.wxml'), 'utf8'), /bindtap="openResult"/);
-console.log('PASS service-hours records Pages: close/recovery/review race/background preservation, record history scoping, summary metrics, cursor pagination/filter races/retry, binding cleanup, authorized private preview and temporary-file cleanup. Node simulation; Backend/device NOT_RUN.');
+console.log('PASS points Pages: close/recovery/review race/background preservation, record history scoping, plan+period summary/entries, claims tab, cursor pagination/filter races/retry, binding cleanup, authorized private preview and temporary-file cleanup. Node simulation; Backend/device NOT_RUN.');
