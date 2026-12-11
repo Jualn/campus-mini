@@ -1,17 +1,7 @@
-// user.ts
-/**
- * 用户服务 (User Service)
- *
- * 对齐 OpenAPI 中的：
- * - GET /v1/users/me/profile
- * - POST /v1/users/me/profile
- * - GET /v1/users/{userId}/profile
- * - /v1/setting
- * - /v1/users/me/agreement
- *
- * 下列方法为当前项目的兼容/扩展能力，OpenAPI 文档中未列出：
- * - follower / following / stats / search
- */
+// user.ts — User service (Contracts migration M-03)
+//
+// Canonical reads use profile-contract.ts types.
+// No fallback to legacy wire semantics.
 
 import { api } from './api';
 import { createLogger } from '../utils/logger';
@@ -137,20 +127,6 @@ export const updateUserInfo = async (data: EditProfileUpdate): Promise<UserProfi
  *
  * GET /v1/setting
  *
- * 响应体: ResultUserSettingVO
- * {
- *   code: number,
- *   message: string,
- *   data: {
- *     notifyComment: boolean,
- *     notifyReply: boolean,
- *     notifyLike: boolean,
- *     notifyActivityRemind: boolean,
- *     notifyExamRemind: boolean,
- *     notifySystem: boolean,
- *     notifyAuditResult: boolean
- *   }
- * }
  */
 export const getUserSettings = async (): Promise<Settings> => {
   return mapSettings(await api.setting.get());
@@ -162,23 +138,6 @@ export const getUserSettings = async (): Promise<Settings> => {
  * PUT /v1/setting
  *
  * 请求体: UserSettingUpdateRequest
- * {
- *   notifyComment?: boolean,
- *   notifyReply?: boolean,
- *   notifyLike?: boolean,
- *   notifyActivityRemind?: boolean,
- *   notifyExamRemind?: boolean,
- *   notifySystem?: boolean,
- *   notifyAuditResult?: boolean
- * }
- *
- * 响应体: ResultString
- * {
- *   code: number,
- *   message: string,
- *   data: string,
- *   timestamp: number
- * }
  */
 export const updateNotifySetting = async (key: NotifyKey, value: boolean): Promise<void> => {
   const payload: Partial<UserSettingUpdateRequest> = {};

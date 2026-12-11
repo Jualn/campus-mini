@@ -1,13 +1,5 @@
 import { hasAnswerAttribution, mentorAnswerAvatar } from '../utils/mentor-qa';
-// comment.ts
-/**
- * 评论服务 (Comment Service)
- *
- * 对齐 OpenAPI：
- * - GET  /v1/comment
- * - POST /v1/comment
- * - DELETE /v1/comment/{commentId}
- */
+// comment.ts — Comment service (Contracts migration M-03)
 
 import { api } from './api';
 import { community } from './post-community';
@@ -138,12 +130,6 @@ export function mapThreadRoot(root: PostThreadRoot, postType?: string): CommentI
  *   pageSize?: number
  * }
  *
- * 返回值: ResultPageResultCommentVO
- * {
- *   list: CommentItem[],
- *   hasMore: boolean,
- *   nextCursor: string
- * }
  */
 export const getCommentList = async (
   query: CommentPageQuery & { representation?: 'thread'; postType?: string },
@@ -190,14 +176,6 @@ export const getReplyList = async (
  *   content: string,
  *   imageUrl?: string
  * }
- *
- * 响应体: ResultLong
- * {
- *   code: number,
- *   message: string,
- *   data: number,
- *   timestamp: number
- * }
  */
 export const createComment = async (data: CommentCreateRequest): Promise<string> => {
   return api.comment.create(data);
@@ -207,7 +185,6 @@ export const createComment = async (data: CommentCreateRequest): Promise<string>
  * 删除评论
  *
  * DELETE /v1/comment/{commentId}
- * 响应体: ResultVoid
  */
 export const removeComment = async (commentId: string) => {
   if (!commentId) {

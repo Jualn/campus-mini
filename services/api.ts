@@ -256,7 +256,7 @@ export const api = {
 
   report: {
     create: (payload: Omit<ApiTypes.ReportCreateRequest, 'mark'> & { mark?: string; remark?: string }) =>
-      http.post<null>('/v1/reports', payload, { sensitive: true, retryAuth: false }),
+      http.post<{ reportId: string }>('/v1/reports', payload, { sensitive: true, retryAuth: false }),
   },
 
   search: {

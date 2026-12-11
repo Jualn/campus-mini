@@ -141,7 +141,6 @@ assert.equal(calls.at(-1).data.representation, 'thread');
 await community.context('p', 'a/b');
 assert.equal(calls.at(-1).url, '/v1/comment/a%2Fb/context');
 await community.createPost({ content: '内容' }, 'same-key');
-assert.equal(calls.at(-1).options.preserveEnvelope, true);
 assert.equal(calls.at(-1).options.headers['Idempotency-Key'], 'same-key');
 assert.equal(calls.at(-1).options.retryAuth, false);
 await community.reports('last-report');
@@ -675,8 +674,8 @@ vm.runInNewContext(
 );
 assert.equal(await transportExports.http.post('/v1/post', {}, { sensitive: true }), 'id');
 assert.equal(
-  (await transportExports.http.post('/v1/post', {}, { sensitive: true, preserveEnvelope: true }))
-    .submission.visibility,
+  (await transportExports.http.post('/v1/post', {}, { sensitive: true }))
+    .submission?.visibility,
   'PRIVATE',
 );
 assert.equal(transports, 2);

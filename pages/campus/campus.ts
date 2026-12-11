@@ -526,11 +526,11 @@ definePage({
 
     const generation = this._postGeneration,
       owner = getUserInfo('id');
-    const lastId = this._lastPostId || undefined;
+    const cursor = this._lastPostId || undefined;
     this._listLoadBeginMore();
 
     try {
-      const res = await postAction.fetchPostList({ lastId });
+      const res = await postAction.fetchPostList({ cursor });
       if (
         this._reminderUnloaded ||
         generation !== this._postGeneration ||

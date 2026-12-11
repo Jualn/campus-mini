@@ -42,7 +42,7 @@ export const isLoggedIn = () =>
  *   code: string
  * }
  *
- * 响应体: ResultLoginVO
+ * 响应体: LoginVO
  * {
  *   code: number,
  *   message: string,
@@ -109,7 +109,7 @@ const _doLogin = async (interactive: boolean) => {
 
   const response = await requestLogin(interactive);
 
-  // 解构返回的数据（ResultLoginVO.data）
+  // 解构返回的数据
   const { token, userInfo } = response;
 
   if (generation !== authGeneration || loggingOut) {

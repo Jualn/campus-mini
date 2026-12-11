@@ -468,10 +468,7 @@ definePage({
     try {
       const cursor = this.data.postCursor;
       if (!cursor) throw new Error('分页信息缺失，请刷新');
-      const page = await postAction.getUserPosts(
-        userId,
-        this.data.postUsesCursor ? { cursor } : { lastId: cursor },
-      );
+      const page = await postAction.getUserPosts(userId, { cursor });
       if (generation !== this._loadGeneration || userId !== this.data.userInfo.userId) return;
       const nextCursor = page.nextCursor ?? '';
       if (page.hasMore && (!nextCursor || nextCursor === cursor))

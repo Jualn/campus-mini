@@ -13,11 +13,26 @@ import type {
   PostThreadRoot,
   PostThreadReply,
   PostCreateRequest,
+  PostListBO,
   CommentCreateRequest,
 } from '../types/post-contract';
 
 const privateRead = { sensitive: true, retryAuth: false };
 const id = encodeURIComponent;
+
+/** PostCreateResult: the new contract returns the created post with its
+ *  submission inline (no legacy envelope wrapping). */
+export interface PostCreateResult extends PostListBO {
+  submission: PostSubmission;
+}
+
+/** CommentCreateResult: the new contract returns commentId + submission
+ *  inline (no legacy envelope wrapping). */
+export interface CommentCreateResult {
+  commentId: string;
+  submission: PostCommentSubmission;
+}
+
 export const community = {
   myPosts: (cursor?: string, postType?: PostType | 'ALL') =>
     http.get<PrivatePostPage<MyPost>>(
@@ -89,16 +104,20 @@ export const community = {
     ),
   report: (reportId: string) =>
     http.get<MyPostReport>(`/v1/reports/me/${id(reportId)}`, undefined, privateRead),
+
+  /** Create post with idempotency key. Returns the created post and
+   *  its submission directly (no legacy envelope). */
   createPost: (payload: PostCreateRequest, key: string) =>
-    http.post<{ data: unknown; submission?: PostSubmission }>('/v1/post', payload, {
+    http.post<PostCreateResult>('/v1/post', payload, {
       ...privateRead,
-      preserveEnvelope: true,
       headers: { 'Idempotency-Key': key },
     }),
+
+  /** Create comment with idempotency key. Returns commentId and
+   *  submission directly (no legacy envelope). */
   createComment: (payload: CommentCreateRequest, key: string) =>
-    http.post<{ data: string; submission?: PostCommentSubmission }>('/v1/comment', payload, {
+    http.post<CommentCreateResult>('/v1/comment', payload, {
       ...privateRead,
-      preserveEnvelope: true,
       headers: { 'Idempotency-Key': key },
     }),
 };
